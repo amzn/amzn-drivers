@@ -2062,8 +2062,8 @@ void ena_dump_stats_to_log(struct ena_adapter *adapter)
 {
 	struct ena_stats_buffers *s_buf = &adapter->stats_buffers;
 	bool include_phc = ena_phc_is_active(adapter);
-	int base_stats_num, queue_stats_num, i, j, k;
 	struct net_device *netdev = adapter->netdev;
+	int base_stats_num, i, j, k;
 
 	if (!s_buf->base_strings_buf || !s_buf->queue_strings_buf ||
 	    !s_buf->base_data_buf || !s_buf->queue_data_buf)
@@ -2071,7 +2071,6 @@ void ena_dump_stats_to_log(struct ena_adapter *adapter)
 
 	base_stats_num = ena_get_base_sw_stats_count(adapter,
 						     include_phc);
-	queue_stats_num = ena_get_queue_sw_stats_count(adapter, true);
 
 	ena_get_base_strings(adapter, s_buf->base_strings_buf, false);
 	ena_get_queue_strings(adapter, s_buf->queue_strings_buf, true);
