@@ -79,8 +79,8 @@ static ssize_t ena_large_llq_set(struct device *dev,
 				 struct device_attribute *attr, const char *buf,
 				 size_t len)
 {
+	enum ena_llq_header_size_policy_t new_llq_hdr_size_policy;
 	struct ena_adapter *adapter = dev_get_drvdata(dev);
-	enum ena_llq_header_size_policy_t new_llq_policy;
 	unsigned long large_llq_enabled;
 	int rc;
 
@@ -92,12 +92,13 @@ static ssize_t ena_large_llq_set(struct device *dev,
 		return -EINVAL;
 
 	rtnl_lock();
-	new_llq_policy = large_llq_enabled ? ENA_LLQ_HEADER_SIZE_POLICY_LARGE :
-					     ENA_LLQ_HEADER_SIZE_POLICY_NORMAL;
-	if (adapter->llq_policy == new_llq_policy)
+	new_llq_hdr_size_policy = large_llq_enabled ?
+				  ENA_LLQ_HEADER_SIZE_POLICY_LARGE :
+				  ENA_LLQ_HEADER_SIZE_POLICY_NORMAL;
+	if (adapter->llq_hdr_size_policy == new_llq_hdr_size_policy)
 		goto unlock;
 
-	adapter->llq_policy = new_llq_policy;
+	adapter->llq_hdr_size_policy = new_llq_hdr_size_policy;
 
 	rc = ena_destroy_device(adapter, false);
 	rc |= ena_restore_device(adapter);
@@ -118,7 +119,8 @@ static ssize_t ena_large_llq_show(struct device *dev,
 	struct ena_adapter *adapter = dev_get_drvdata(dev);
 	bool large_llq_enabled;
 
-	large_llq_enabled = adapter->llq_policy == ENA_LLQ_HEADER_SIZE_POLICY_LARGE;
+	large_llq_enabled =
+		adapter->llq_hdr_size_policy == ENA_LLQ_HEADER_SIZE_POLICY_LARGE;
 
 	return snprintf(buf, ENA_LARGE_LLQ_STR_MAX_LEN, "%d\n",
 			large_llq_enabled);

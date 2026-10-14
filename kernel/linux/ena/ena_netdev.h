@@ -534,7 +534,7 @@ struct ena_adapter {
 	 * 2. Indicates whether large LLQ is set or not after device
 	 *    initialization / configuration.
 	 */
-	enum ena_llq_header_size_policy_t llq_policy;
+	enum ena_llq_header_size_policy_t llq_hdr_size_policy;
 	bool large_llq_header_supported;
 
 	u16 max_tx_sgl_size;

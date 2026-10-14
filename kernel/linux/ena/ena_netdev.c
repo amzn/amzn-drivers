@@ -3102,9 +3102,9 @@ int ena_update_queue_params(struct ena_adapter *adapter,
 	if (large_llq_changed) {
 		bool large_llq_requested = new_llq_header_len == ENA_LLQ_LARGE_HEADER;
 
-		adapter->llq_policy = large_llq_requested ?
-					ENA_LLQ_HEADER_SIZE_POLICY_LARGE :
-					ENA_LLQ_HEADER_SIZE_POLICY_NORMAL;
+		adapter->llq_hdr_size_policy = large_llq_requested ?
+					       ENA_LLQ_HEADER_SIZE_POLICY_LARGE :
+					       ENA_LLQ_HEADER_SIZE_POLICY_NORMAL;
 
 		rc = ena_destroy_device(adapter, false);
 		rc |= ena_restore_device(adapter);
@@ -4098,7 +4098,7 @@ static int ena_calc_io_queue_size(struct ena_adapter *adapter,
 	 */
 	if (adapter->tx_ring->ring_size) {
 		tx_queue_size = adapter->tx_ring->ring_size;
-	} else if (adapter->llq_policy == ENA_LLQ_HEADER_SIZE_POLICY_LARGE &&
+	} else if (adapter->llq_hdr_size_policy == ENA_LLQ_HEADER_SIZE_POLICY_LARGE &&
 		   ena_dev->tx_mem_queue_type == ENA_ADMIN_PLACEMENT_POLICY_DEV) {
 		tx_queue_size = ENA_DEFAULT_WIDE_LLQ_RING_SIZE;
 	} else {
@@ -4146,7 +4146,7 @@ static int ena_calc_io_queue_size(struct ena_adapter *adapter,
 						 max_queues->max_packet_rx_descs);
 	}
 
-	if (adapter->llq_policy == ENA_LLQ_HEADER_SIZE_POLICY_LARGE) {
+	if (adapter->llq_hdr_size_policy == ENA_LLQ_HEADER_SIZE_POLICY_LARGE) {
 		if (likely(ena_dev->tx_mem_queue_type == ENA_ADMIN_PLACEMENT_POLICY_DEV)) {
 			u32 max_wide_llq_size = max_tx_queue_size;
 
@@ -4169,7 +4169,8 @@ static int ena_calc_io_queue_size(struct ena_adapter *adapter,
 			dev_err(&adapter->pdev->dev,
 				"Forcing large headers failed: LLQ is disabled or device does not support large headers\n");
 
-			adapter->llq_policy = ENA_LLQ_HEADER_SIZE_POLICY_NORMAL;
+			adapter->llq_hdr_size_policy =
+				ENA_LLQ_HEADER_SIZE_POLICY_NORMAL;
 		}
 	}
 
@@ -4234,8 +4235,9 @@ static void ena_set_forced_llq_size_policy(struct ena_adapter *adapter)
 	 */
 	if (force_large_llq_header != FORCE_LARGE_LLQ_HEADER_UNINIT_VALUE) {
 		/* user selection is prioritized on top of device recommendation */
-		adapter->llq_policy = force_large_llq_header ? ENA_LLQ_HEADER_SIZE_POLICY_LARGE :
-							       ENA_LLQ_HEADER_SIZE_POLICY_NORMAL;
+		adapter->llq_hdr_size_policy = force_large_llq_header ?
+					       ENA_LLQ_HEADER_SIZE_POLICY_LARGE :
+					       ENA_LLQ_HEADER_SIZE_POLICY_NORMAL;
 	}
 }
 
@@ -4256,20 +4258,21 @@ static void ena_set_llq_configurations(struct ena_adapter *adapter,
 		!!(llq->entry_size_ctrl_supported &
 			ENA_ADMIN_LIST_ENTRY_SIZE_256B);
 
-	use_large_llq = adapter->llq_policy != ENA_LLQ_HEADER_SIZE_POLICY_NORMAL;
+	use_large_llq =
+		adapter->llq_hdr_size_policy != ENA_LLQ_HEADER_SIZE_POLICY_NORMAL;
 	use_large_llq &= adapter->large_llq_header_supported;
 
-	if (adapter->llq_policy == ENA_LLQ_HEADER_SIZE_POLICY_UNSPECIFIED)
+	if (adapter->llq_hdr_size_policy == ENA_LLQ_HEADER_SIZE_POLICY_UNSPECIFIED)
 		use_large_llq &= (llq->entry_size_recommended == ENA_ADMIN_LIST_ENTRY_SIZE_256B);
 
 	if (!use_large_llq) {
 		llq_config->llq_ring_entry_size = ENA_ADMIN_LIST_ENTRY_SIZE_128B;
 		llq_config->llq_ring_entry_size_value = 128;
-		adapter->llq_policy = ENA_LLQ_HEADER_SIZE_POLICY_NORMAL;
+		adapter->llq_hdr_size_policy = ENA_LLQ_HEADER_SIZE_POLICY_NORMAL;
 	} else {
 		llq_config->llq_ring_entry_size = ENA_ADMIN_LIST_ENTRY_SIZE_256B;
 		llq_config->llq_ring_entry_size_value = 256;
-		adapter->llq_policy = ENA_LLQ_HEADER_SIZE_POLICY_LARGE;
+		adapter->llq_hdr_size_policy = ENA_LLQ_HEADER_SIZE_POLICY_LARGE;
 	}
 }
 
@@ -4446,8 +4449,9 @@ static int ena_device_init(struct ena_adapter *adapter, struct pci_dev *pdev,
 
 	if (likely(ena_dev->tx_mem_queue_type == ENA_ADMIN_PLACEMENT_POLICY_DEV))
 		dev_info(&pdev->dev, "ENA Large LLQ is %s\n",
-			adapter->llq_policy == ENA_LLQ_HEADER_SIZE_POLICY_LARGE ?
-			"enabled" : "disabled");
+			 adapter->llq_hdr_size_policy ==
+			 ENA_LLQ_HEADER_SIZE_POLICY_LARGE ?
+			 "enabled" : "disabled");
 
 	/* Turned on features shouldn't change due to reset. */
 	prev_netdev_features = adapter->netdev->features;
@@ -5584,7 +5588,7 @@ static int ena_probe(struct pci_dev *pdev, const struct pci_device_id *ent)
 		goto err_netdev_destroy;
 	}
 
-	adapter->llq_policy = ENA_LLQ_HEADER_SIZE_POLICY_UNSPECIFIED;
+	adapter->llq_hdr_size_policy = ENA_LLQ_HEADER_SIZE_POLICY_UNSPECIFIED;
 
 	ena_set_forced_llq_size_policy(adapter);
 
