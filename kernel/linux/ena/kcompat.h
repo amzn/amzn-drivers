@@ -843,10 +843,6 @@ static inline void ena_netif_napi_add(struct net_device *dev,
 	SIMPLE_DEV_PM_OPS(name, suspend_fn, resume_fn)
 #endif
 
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 4, 0)
-#define ENA_LARGE_LLQ_ETHTOOL
-#endif
-
 #ifndef FIELD_GET
 #define FIELD_GET(mask, value) ((typeof(mask))(((value) & (mask)) >> (__builtin_ffsll(mask) - 1)))
 #endif

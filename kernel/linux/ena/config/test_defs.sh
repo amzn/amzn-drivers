@@ -388,3 +388,12 @@ try_compile_async "#include <net/devlink.h>"                          \
                   "ENA_HAVE_DEVLINK_PARAM_BY_REF"                     \
                   ""                                                  \
                   "7.2.0 <= LINUX_VERSION_CODE"
+
+try_compile_async "#include <linux/ethtool.h>"           \
+                  "{
+                    struct kernel_ethtool_ringparam p;
+                    p.tx_push_buf_len = 0;
+                  }"                                     \
+                  "ENA_LARGE_LLQ_ETHTOOL"                \
+                  ""                                     \
+                  "6.4.0 <= LINUX_VERSION_CODE"
