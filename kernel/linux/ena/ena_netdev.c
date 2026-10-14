@@ -1452,12 +1452,6 @@ static struct sk_buff *ena_rx_skb(struct ena_ring *rx_ring, u32 descs)
 	reuse_rx_buf_page = ena_try_rx_buf_page_reuse(rx_info, buf_len, len, pkt_offset);
 
 	if (!reuse_rx_buf_page) {
-#ifndef ENA_PAGE_POOL_SUPPORT
-		/* The page pool mechanism unmaps page when the page is freed
-		 * from the pool.
-		 */
-		ena_unmap_rx_buff_attrs(rx_ring, rx_info, ENA_DMA_ATTR_SKIP_CPU_SYNC);
-#endif /* ENA_PAGE_POOL_SUPPORT */
 		/* Make sure buf_len represents the actual size used
 		 * by the buffer as expected from skb->truesize
 		 */
@@ -1485,6 +1479,11 @@ static struct sk_buff *ena_rx_skb(struct ena_ring *rx_ring, u32 descs)
 	if (!reuse_rx_buf_page) {
 #ifdef ENA_PAGE_POOL_SUPPORT
 		page_pool_unref_page(rx_info->page, rx_info->pagecnt_bias);
+#else
+		/* The page pool mechanism unmaps page when the page is freed
+		 * from the pool.
+		 */
+		ena_unmap_rx_buff_attrs(rx_ring, rx_info, ENA_DMA_ATTR_SKIP_CPU_SYNC);
 #endif /* ENA_PAGE_POOL_SUPPORT */
 		rx_info->page = NULL;
 	}
