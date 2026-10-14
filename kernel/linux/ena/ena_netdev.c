@@ -3092,10 +3092,8 @@ int ena_update_queue_params(struct ena_adapter *adapter,
 	ena_init_io_rings(adapter, adapter->num_io_queues);
 
 #ifdef ENA_LARGE_LLQ_ETHTOOL
-	large_llq_changed = adapter->ena_dev->tx_mem_queue_type ==
-			    ENA_ADMIN_PLACEMENT_POLICY_DEV;
-	large_llq_changed &=
-		new_llq_header_len != adapter->ena_dev->tx_max_header_size;
+	large_llq_changed = ena_dev_is_llq(adapter->ena_dev) &&
+		(new_llq_header_len != adapter->ena_dev->tx_max_header_size);
 
 #endif /* ENA_LARGE_LLQ_ETHTOOL */
 	/* a check that the configuration is valid is done by caller */
@@ -3241,7 +3239,7 @@ static void ena_tx_csum(struct ena_com_tx_ctx *ena_tx_ctx,
 static int ena_check_and_linearize_skb(struct ena_ring *tx_ring,
 				       struct sk_buff *skb)
 {
-	bool is_llq = likely(tx_ring->tx_mem_queue_type == ENA_ADMIN_PLACEMENT_POLICY_DEV);
+	bool is_llq = ena_ring_is_llq(tx_ring);
 	bool too_many_tx_frags;
 	int rc;
 
@@ -3281,7 +3279,7 @@ static int ena_tx_map_skb(struct ena_ring *tx_ring,
 	tx_info->skb = skb;
 	ena_buf = tx_info->bufs;
 
-	if (likely(tx_ring->tx_mem_queue_type == ENA_ADMIN_PLACEMENT_POLICY_DEV)) {
+	if (ena_ring_is_llq(tx_ring)) {
 		/* When the device is LLQ mode, the driver will copy
 		 * the header into the device memory space.
 		 * the ena_com layer assume the header is in a linear
@@ -4099,7 +4097,7 @@ static int ena_calc_io_queue_size(struct ena_adapter *adapter,
 	if (adapter->tx_ring->ring_size) {
 		tx_queue_size = adapter->tx_ring->ring_size;
 	} else if (adapter->llq_hdr_size_policy == ENA_LLQ_HEADER_SIZE_POLICY_LARGE &&
-		   ena_dev->tx_mem_queue_type == ENA_ADMIN_PLACEMENT_POLICY_DEV) {
+		   ena_dev_is_llq(ena_dev)) {
 		tx_queue_size = ENA_DEFAULT_WIDE_LLQ_RING_SIZE;
 	} else {
 		tx_queue_size = ENA_DEFAULT_RING_SIZE;
@@ -4115,7 +4113,7 @@ static int ena_calc_io_queue_size(struct ena_adapter *adapter,
 					  max_queue_ext->max_rx_sq_depth);
 		max_tx_queue_size = max_queue_ext->max_tx_cq_depth;
 
-		if (likely(ena_dev->tx_mem_queue_type == ENA_ADMIN_PLACEMENT_POLICY_DEV))
+		if (ena_dev_is_llq(ena_dev))
 			max_tx_queue_size = min_t(u32, max_tx_queue_size,
 						  llq->max_llq_depth);
 		else
@@ -4133,7 +4131,7 @@ static int ena_calc_io_queue_size(struct ena_adapter *adapter,
 					  max_queues->max_sq_depth);
 		max_tx_queue_size = max_queues->max_cq_depth;
 
-		if (likely(ena_dev->tx_mem_queue_type == ENA_ADMIN_PLACEMENT_POLICY_DEV))
+		if (ena_dev_is_llq(ena_dev))
 			max_tx_queue_size = min_t(u32, max_tx_queue_size,
 						  llq->max_llq_depth);
 		else
@@ -4147,7 +4145,7 @@ static int ena_calc_io_queue_size(struct ena_adapter *adapter,
 	}
 
 	if (adapter->llq_hdr_size_policy == ENA_LLQ_HEADER_SIZE_POLICY_LARGE) {
-		if (likely(ena_dev->tx_mem_queue_type == ENA_ADMIN_PLACEMENT_POLICY_DEV)) {
+		if (ena_dev_is_llq(ena_dev)) {
 			u32 max_wide_llq_size = max_tx_queue_size;
 
 			if (llq->max_wide_llq_depth == 0) {
@@ -4447,7 +4445,7 @@ static int ena_device_init(struct ena_adapter *adapter, struct pci_dev *pdev,
 	if (unlikely(rc))
 		goto err_admin_init;
 
-	if (likely(ena_dev->tx_mem_queue_type == ENA_ADMIN_PLACEMENT_POLICY_DEV))
+	if (ena_dev_is_llq(ena_dev))
 		dev_info(&pdev->dev, "ENA Large LLQ is %s\n",
 			 adapter->llq_hdr_size_policy ==
 			 ENA_LLQ_HEADER_SIZE_POLICY_LARGE ?
@@ -5299,7 +5297,7 @@ static u32 ena_calc_max_io_queue_num(struct pci_dev *pdev,
 	}
 
 	/* In case of LLQ use the llq fields for the tx SQ/CQ */
-	if (likely(ena_dev->tx_mem_queue_type == ENA_ADMIN_PLACEMENT_POLICY_DEV))
+	if (ena_dev_is_llq(ena_dev))
 		io_tx_sq_num = get_feat_ctx->llq.max_llq_num;
 
 	max_num_io_queues = min_t(u32, num_online_cpus(), ENA_MAX_NUM_IO_QUEUES);
@@ -5661,7 +5659,7 @@ static int ena_probe(struct pci_dev *pdev, const struct pci_device_id *ent)
 	adapter->last_monitored_qid = 0;
 
 	adapter->rx_copybreak = ENA_DEFAULT_RX_COPYBREAK;
-	if (likely(ena_dev->tx_mem_queue_type == ENA_ADMIN_PLACEMENT_POLICY_DEV))
+	if (ena_dev_is_llq(ena_dev))
 		adapter->disable_meta_caching =
 			!!(get_feat_ctx.llq.accel_mode.u.get.supported_flags &
 			   BIT(ENA_ADMIN_DISABLE_META_CACHING));

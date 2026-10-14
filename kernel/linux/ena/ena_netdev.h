@@ -1012,4 +1012,14 @@ static inline void ena_ring_tx_doorbell_locked(struct ena_adapter *adapter,
 	__netif_tx_unlock(txq);
 }
 
+static inline bool ena_dev_is_llq(struct ena_com_dev *ena_dev)
+{
+	return likely(ena_dev->tx_mem_queue_type != ENA_ADMIN_PLACEMENT_POLICY_HOST);
+}
+
+static inline bool ena_ring_is_llq(struct ena_ring *ring)
+{
+	return likely(ring->tx_mem_queue_type != ENA_ADMIN_PLACEMENT_POLICY_HOST);
+}
+
 #endif /* !(ENA_H) */
