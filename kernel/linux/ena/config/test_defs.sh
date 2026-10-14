@@ -368,6 +368,13 @@ try_compile_async "#include <linux/netdevice.h>"          \
                   ""                                      \
                   "4.10.0 <= LINUX_VERSION_CODE"
 
+try_compile_async "#include <linux/pm.h>
+                   static DEFINE_SIMPLE_DEV_PM_OPS(test_pm_ops, NULL, NULL);" \
+                  ""                                     \
+                  "ENA_HAVE_DEFINE_SIMPLE_DEV_PM_OPS"    \
+                  ""                                     \
+                  "5.17.0 <= LINUX_VERSION_CODE"
+
 try_compile_async "#include <linux/netdevice.h>"                  \
                   "txq_trans_cond_update(NULL);"                  \
                   "ENA_HAVE_TXQ_TRANS_UPDATE"                     \

@@ -5973,7 +5973,7 @@ static int ena_resume(struct pci_dev *pdev)
 #endif /* CONFIG_PM */
 #ifdef ENA_GENERIC_PM_OPS
 
-static SIMPLE_DEV_PM_OPS(ena_pm_ops, ena_suspend, ena_resume);
+static DEFINE_SIMPLE_DEV_PM_OPS(ena_pm_ops, ena_suspend, ena_resume);
 #endif /* ENA_GENERIC_PM_OPS */
 
 static struct pci_driver ena_pci_driver = {

@@ -837,6 +837,12 @@ static inline void ena_netif_napi_add(struct net_device *dev,
 #endif /* ENA_NETIF_NAPI_ADD_CONFIG */
 }
 
+#ifndef ENA_HAVE_DEFINE_SIMPLE_DEV_PM_OPS
+#undef DEFINE_SIMPLE_DEV_PM_OPS
+#define DEFINE_SIMPLE_DEV_PM_OPS(name, suspend_fn, resume_fn) \
+	SIMPLE_DEV_PM_OPS(name, suspend_fn, resume_fn)
+#endif
+
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 4, 0)
 #define ENA_LARGE_LLQ_ETHTOOL
 #endif
