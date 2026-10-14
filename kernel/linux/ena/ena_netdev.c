@@ -1714,6 +1714,10 @@ static int ena_clean_rx_irq(struct ena_ring *rx_ring, struct napi_struct *napi,
 		if (unlikely(!skb))
 			break;
 
+		if ((skb->len <= rx_ring->rx_copybreak) &&
+		    likely(ena_rx_ctx.descs == 1))
+			rx_copybreak_pkt++;
+
 		total_len += skb->len;
 
 		skb->protocol = eth_type_trans(skb, rx_ring->netdev);
@@ -1726,10 +1730,6 @@ static int ena_clean_rx_irq(struct ena_ring *rx_ring, struct napi_struct *napi,
 
 		if (unlikely(ena_hw_rx_timestamp_requested(adapter)))
 			skb_hwtstamps(skb)->hwtstamp = ns_to_ktime(ena_rx_ctx.timestamp);
-
-		if ((rx_ring->ena_bufs[0].len <= rx_ring->rx_copybreak) &&
-		    likely(ena_rx_ctx.descs == 1))
-			rx_copybreak_pkt++;
 
 #ifdef ENA_BUSY_POLL_SUPPORT
 		if (ena_bp_busy_polling(rx_ring))
