@@ -5816,6 +5816,8 @@ err_free_phc:
 	ena_phc_free(adapter);
 err_netdev_destroy:
 	free_netdev(netdev);
+	/* The adapter is freed with the netdev; only ena_dev and pdev remain valid. */
+	pci_set_drvdata(pdev, NULL);
 err_free_region:
 	ena_release_bars(ena_dev, pdev);
 err_free_ena_dev:
@@ -5885,8 +5887,12 @@ static void __ena_shutoff(struct pci_dev *pdev, bool shutdown)
 	} else {
 		rtnl_unlock();
 		unregister_netdev(netdev);
-		/* No access to adapter and netdev after this point */
 		free_netdev(netdev);
+		/* The adapter lives in the netdev private area, so it is freed
+		 * too. NULL them so later misuse faults instead of going unnoticed.
+		 */
+		adapter = NULL;
+		pci_set_drvdata(pdev, NULL);
 	}
 
 	ena_com_rss_destroy(ena_dev);
