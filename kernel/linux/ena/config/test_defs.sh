@@ -170,7 +170,6 @@ try_compile_async "#include <net/xdp.h>
                      xdp_get_shared_info_from_frame(NULL);
                      xdp_buff_has_frags(NULL);
                      xdp_frame_has_frags(NULL);
-                     xdp_update_skb_shared_info(NULL, 0, 0, 0, false);
                      xdp_buff_set_frags_flag(NULL);
                      __xdp_rxq_info_reg(NULL, NULL, 0, 0, 0);
                    }"                                                     \
