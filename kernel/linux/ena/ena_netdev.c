@@ -4904,8 +4904,8 @@ static int check_missing_comp_in_tx_queue(struct ena_adapter *adapter, struct en
 			  tx_ring->qid);
 		netif_err(adapter, tx_err, netdev,
 			  "[2/2] qid: %d, napi CPU: %d\n",
-			  adapter->rx_ring[tx_ring->qid].cpu,
-			  tx_ring->qid);
+			  tx_ring->qid,
+			  adapter->rx_ring[tx_ring->qid].cpu);
 
 		if (unlikely(READ_ONCE(ena_napi->last_intr_jiffies) == 0))
 			missing_first_interrupt = true;
