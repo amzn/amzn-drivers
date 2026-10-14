@@ -760,7 +760,11 @@ static void ena_free_rx_page(struct ena_ring *rx_ring,
 	rx_info->page = NULL;
 }
 
+#ifdef ENA_AF_XDP_SUPPORT
 int ena_refill_rx_bufs(struct ena_ring *rx_ring, u32 num)
+#else
+static int ena_refill_rx_bufs(struct ena_ring *rx_ring, u32 num)
+#endif /* ENA_AF_XDP_SUPPORT */
 {
 	u16 next_to_use, req_id;
 	int rc;
@@ -1508,9 +1512,15 @@ static struct sk_buff *ena_rx_skb(struct ena_ring *rx_ring, u32 descs)
  * @ena_rx_ctx: received packet context/metadata
  * @skb: skb currently being received and modified
  */
+#ifdef ENA_AF_XDP_SUPPORT
 void ena_rx_checksum(struct ena_ring *rx_ring,
 		     struct ena_com_rx_ctx *ena_rx_ctx,
 		     struct sk_buff *skb)
+#else
+static void ena_rx_checksum(struct ena_ring *rx_ring,
+			    struct ena_com_rx_ctx *ena_rx_ctx,
+			    struct sk_buff *skb)
+#endif /* ENA_AF_XDP_SUPPORT */
 {
 	/* Rx csum disabled */
 	if (unlikely(!(rx_ring->netdev->features & NETIF_F_RXCSUM))) {
@@ -1565,9 +1575,15 @@ void ena_rx_checksum(struct ena_ring *rx_ring,
 
 }
 
+#ifdef ENA_AF_XDP_SUPPORT
 void ena_set_rx_hash(struct ena_ring *rx_ring,
 		     struct ena_com_rx_ctx *ena_rx_ctx,
 		     struct sk_buff *skb)
+#else
+static void ena_set_rx_hash(struct ena_ring *rx_ring,
+			    struct ena_com_rx_ctx *ena_rx_ctx,
+			    struct sk_buff *skb)
+#endif /* ENA_AF_XDP_SUPPORT */
 {
 	enum pkt_hash_types hash_type;
 
