@@ -31,6 +31,30 @@ The driver was verified on the following distributions:
 * SUSE Linux Enterprise Server 12 SP2 or newer
 * SUSE Linux Enterprise Server 15 or newer
 
+## r2.18.0 release notes
+**Bug Fixes**
+* Fix CPU and QID param order in Lost TX completions print
+* Fix kernel version for get_rx_ring_count in ECC check
+* Keep XDP MB enabled on kernels >= 6.18
+* Fix rx_copybreak_pkt stat after XDP adjust tail
+* Don't report a successful device restore as a failure
+* Unmap the RX buffer after the skb allocation
+* Clear stale adapter pointers after free_netdev()
+* PHC: Fix potential use-after-free in get_timestamp
+* PHC: Add missing barriers
+* Communicate negotiated LLQ feature version to device
+* Don't store tx_max_header_size before validating it
+* Serialize comp_ctxt_release with in-flight completion handlers
+
+**Minor Changes**
+* Convert to DEFINE_SIMPLE_DEV_PM_OPS()
+* Use ENA_AF_XDP_SUPPORT guard for RX helper visibility
+* Clarify llq header size policy
+* Fix RST warning in XDP Requirements section
+* Use compile test for ENA_LARGE_LLQ_ETHTOOL
+* Use helper method to query llq mode
+* Delete unused queue stats count in stats dump
+
 ## r2.17.4 release notes
 **Bug Fixes**
 * Add support for xsk_buff_get_metadata() with 3 parameters
