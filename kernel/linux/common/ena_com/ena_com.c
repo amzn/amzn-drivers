@@ -176,12 +176,38 @@ static int ena_com_admin_init_aenq(struct ena_com_dev *ena_dev,
 	return 0;
 }
 
+static void ena_delay_exponential_backoff_us(u32 exp, u32 delay_us)
+{
+	exp = min_t(u32, ENA_MAX_BACKOFF_DELAY_EXP, exp);
+	delay_us = max_t(u32, ENA_MIN_ADMIN_POLL_US, delay_us);
+	delay_us = min_t(u32, ENA_MAX_ADMIN_POLL_US, delay_us * (1U << exp));
+	usleep_range(delay_us, 2 * delay_us);
+}
+
 static void comp_ctxt_release(struct ena_com_admin_queue *queue,
 			      struct ena_comp_ctx *comp_ctx)
 {
+	unsigned long flags = 0;
+	u32 exp = 0;
+
+	/* Take completion-processing ownership: a handler may still be
+	 * writing to this comp_ctx. Pairs with the acquire/release in
+	 * ena_com_handle_admin_completion().
+	 */
+	for (;;) {
+		spin_lock_irqsave(&queue->q_lock, flags);
+		if ((atomic_cmpxchg(&queue->polling_for_completions, 0, 1) == 0))
+			break;
+		spin_unlock_irqrestore(&queue->q_lock, flags);
+		ena_delay_exponential_backoff_us(exp++, queue->ena_dev->ena_min_poll_delay_us);
+	}
+
 	comp_ctx->user_cqe = NULL;
 	comp_ctx->occupied = false;
 	atomic_dec(&queue->outstanding_cmds);
+
+	atomic_set_release(&queue->polling_for_completions, 0);
+	spin_unlock_irqrestore(&queue->q_lock, flags);
 }
 
 static struct ena_comp_ctx *get_comp_ctxt(struct ena_com_admin_queue *admin_queue,
@@ -538,14 +564,6 @@ static int ena_com_admin_status_to_errno(struct ena_com_admin_queue *admin_queue
 	}
 
 	return -EINVAL;
-}
-
-static void ena_delay_exponential_backoff_us(u32 exp, u32 delay_us)
-{
-	exp = min_t(u32, ENA_MAX_BACKOFF_DELAY_EXP, exp);
-	delay_us = max_t(u32, ENA_MIN_ADMIN_POLL_US, delay_us);
-	delay_us = min_t(u32, ENA_MAX_ADMIN_POLL_US, delay_us * (1U << exp));
-	usleep_range(delay_us, 2 * delay_us);
 }
 
 static int ena_com_wait_and_process_admin_cq_polling(struct ena_comp_ctx *comp_ctx,
