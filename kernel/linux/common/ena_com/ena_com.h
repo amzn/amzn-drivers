@@ -178,7 +178,6 @@ struct ena_com_io_sq {
 
 	bool disable_meta_caching;
 
-	u32 msix_vector;
 	struct ena_com_tx_meta cached_tx_meta;
 	struct ena_com_llq_info llq_info;
 	struct ena_com_llq_pkt_ctrl llq_buf_ctrl;
