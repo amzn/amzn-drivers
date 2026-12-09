@@ -148,6 +148,14 @@ static inline int ena_xdp_execute(struct ena_ring *rx_ring,
 		else
 			ena_update_tx_stats(xdp_ring, 1, xdpf->len);
 
+		/* The doorbell for these descriptors is rung at the end of the
+		 * poll, so another CPU transmitting on this queue may ring it
+		 * first. Flush the WC buffers before dropping the lock, or that
+		 * doorbell publishes a tail covering descriptors the device
+		 * cannot see yet.
+		 */
+		wmb();
+
 		__netif_tx_unlock(txq);
 		xdp_stat = &rx_ring->rx_stats.xdp_tx;
 		verdict = ENA_XDP_TX;
