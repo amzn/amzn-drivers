@@ -950,6 +950,21 @@ static inline int irq_update_affinity_hint(unsigned int irq, const struct cpumas
 }
 #endif /* ENA_HAVE_UPDATE_AFFINITY_HINT */
 
+#ifndef ENA_HAVE_IRQ_GET_EFFECTIVE_AFFINITY_MASK
+#include <linux/irq.h>
+static inline const struct cpumask *
+irq_get_effective_affinity_mask(unsigned int irq)
+{
+#ifdef ENA_HAVE_IRQ_DATA_GET_EFFECTIVE_AFFINITY_MASK
+	struct irq_data *d = irq_get_irq_data(irq);
+
+	return d ? irq_data_get_effective_affinity_mask(d) : NULL;
+#else
+	return NULL;
+#endif /* ENA_HAVE_IRQ_DATA_GET_EFFECTIVE_AFFINITY_MASK */
+}
+#endif /* ENA_HAVE_IRQ_GET_EFFECTIVE_AFFINITY_MASK */
+
 #ifndef ENA_HAVE_ETHTOOL_PUTS
 #define ethtool_puts ethtool_sprintf
 #endif /* ENA_HAVE_ETHTOOL_PUTS */

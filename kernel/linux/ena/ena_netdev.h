@@ -157,6 +157,7 @@ struct ena_napi {
 	struct ena_ring *tx_ring;
 	struct ena_ring *rx_ring;
 	u32 qid;
+	const struct cpumask *aff_mask;
 	struct dim dim;
 };
 
@@ -668,6 +669,12 @@ static inline void ena_increase_stat(u64 *statp, u64 cnt,
 	u64_stats_update_begin(syncp);
 	(*statp) += cnt;
 	u64_stats_update_end(syncp);
+}
+
+static inline bool ena_napi_no_affinity_change(struct ena_napi *ena_napi)
+{
+	return !ena_napi->aff_mask ||
+	       cpumask_test_cpu(smp_processor_id(), ena_napi->aff_mask);
 }
 
 static inline void ena_update_tx_stats(struct ena_ring *tx_ring,

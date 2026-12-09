@@ -49,6 +49,18 @@ try_compile_async "#include <linux/interrupt.h>"         \
                   ""                                     \
                   "5.17.0 <= LINUX_VERSION_CODE"
 
+try_compile_async "#include <linux/irq.h>"               \
+                  "irq_get_effective_affinity_mask(0);"  \
+                  "ENA_HAVE_IRQ_GET_EFFECTIVE_AFFINITY_MASK" \
+                  ""                                     \
+                  "5.11.0 <= LINUX_VERSION_CODE"
+
+try_compile_async "#include <linux/irq.h>"               \
+                  "irq_data_get_effective_affinity_mask(NULL);" \
+                  "ENA_HAVE_IRQ_DATA_GET_EFFECTIVE_AFFINITY_MASK" \
+                  ""                                     \
+                  "4.13.0 <= LINUX_VERSION_CODE"
+
 try_compile_async "#include <linux/ethtool.h>"           \
                   "ethtool_puts(NULL, NULL);"            \
                   "ENA_HAVE_ETHTOOL_PUTS"                \

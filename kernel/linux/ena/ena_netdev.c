@@ -11,6 +11,7 @@
 #endif /* CONFIG_RFS_ACCEL */
 #endif /* ENA_NETIF_ENABLE_CPU_RMAP */
 #include <linux/ethtool.h>
+#include <linux/irq.h>
 #include <linux/kernel.h>
 #include <linux/module.h>
 #include <linux/moduleparam.h>
@@ -1921,6 +1922,7 @@ static int ena_io_poll(struct napi_struct *napi, int budget)
 	int tx_work_done, tx_budget, ret, rx_work_done = 0, napi_comp_call = 0;
 	struct ena_napi *ena_napi = container_of(napi, struct ena_napi, napi);
 	struct ena_ring *tx_ring, *rx_ring;
+	bool aff_change;
 
 	tx_ring = ena_napi->tx_ring;
 	rx_ring = ena_napi->rx_ring;
@@ -1953,6 +1955,8 @@ static int ena_io_poll(struct napi_struct *napi, int budget)
 	if (likely(budget))
 		rx_work_done = ena_clean_rx_irq(rx_ring, napi, budget);
 
+	aff_change = budget && !ena_napi_no_affinity_change(ena_napi);
+
 	/* If the device is about to reset or down, avoid unmask
 	 * the interrupt and return 0 so NAPI won't reschedule
 	 */
@@ -1961,8 +1965,23 @@ static int ena_io_poll(struct napi_struct *napi, int budget)
 		napi_complete_done(napi, 0);
 		ret = 0;
 
-	} else if ((budget > rx_work_done) && (tx_budget > tx_work_done)) {
+	/* NAPI must not be completed when budget is 0 */
+	} else if (unlikely(!budget)) {
+		ret = 0;
+
+	/* Complete NAPI if all work is done, or if work is left but
+	 * this CPU is not the CPU of the queue's interrupt.
+	 */
+	} else if (((budget > rx_work_done) && (tx_budget > tx_work_done)) ||
+		   unlikely(aff_change)) {
 		napi_comp_call = 1;
+
+		/* The return value must be less than budget after completing.
+		 * On budget, the NAPI core assumes NAPI is still scheduled and
+		 * adds it back to this CPU's poll list.
+		 */
+		if (rx_work_done == budget)
+			rx_work_done--;
 
 		/* Update numa and unmask the interrupt only when schedule
 		 * from the interrupt context (vs from sk_busy_loop)
@@ -1982,7 +2001,11 @@ static int ena_io_poll(struct napi_struct *napi, int budget)
 			if (ena_com_get_adaptive_moderation_enabled(rx_ring->ena_dev))
 				ena_adjust_adaptive_rx_intr_moderation(ena_napi);
 
-			ena_update_ring_numa_node(rx_ring);
+			/* Don't update the NUMA node from a CPU that is not
+			 * the CPU of the queue's interrupt
+			 */
+			if (likely(!aff_change))
+				ena_update_ring_numa_node(rx_ring);
 			ena_unmask_interrupt(tx_ring, rx_ring, false);
 		}
 
@@ -2237,6 +2260,9 @@ static void ena_free_io_irq(struct ena_adapter *adapter)
 	u32 io_queue_count = adapter->num_io_queues;
 	struct ena_irq *irq;
 	int i;
+
+	for (i = 0; i < io_queue_count; i++)
+		adapter->ena_napi[i].aff_mask = NULL;
 
 #ifndef ENA_NETIF_ENABLE_CPU_RMAP
 #ifdef CONFIG_RFS_ACCEL
@@ -2861,6 +2887,13 @@ int ena_up(struct ena_adapter *adapter)
 	rc = ena_request_io_irq(adapter);
 	if (rc)
 		goto err_req_irq;
+
+	for (i = 0; i < adapter->num_io_queues; i++) {
+		u32 vector = adapter->irq_tbl[ENA_IO_IRQ_IDX(i)].vector;
+
+		adapter->ena_napi[i].aff_mask =
+			irq_get_effective_affinity_mask(vector);
+	}
 
 #ifdef ENA_NAPI_IRQ_AND_QUEUE_ASSOC
 	ena_associate_irq_and_napi(adapter);
