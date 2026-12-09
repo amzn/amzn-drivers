@@ -2511,6 +2511,13 @@ static int ena_create_io_tx_queue(struct ena_adapter *adapter, int qid)
 		return rc;
 	}
 
+	/* A new device queue has no interrupt delays. Make
+	 * prev_interrupt_interval differ from interrupt_interval, so that
+	 * the first unmask writes them.
+	 */
+	WRITE_ONCE(tx_ring->prev_interrupt_interval,
+		   ~READ_ONCE(tx_ring->interrupt_interval));
+
 	return rc;
 }
 
@@ -2577,6 +2584,13 @@ static int ena_create_io_rx_queue(struct ena_adapter *adapter, int qid)
 	}
 
 	ena_com_update_numa_node(rx_ring->ena_com_io_cq, rx_ring->numa_node);
+
+	/* A new device queue has no interrupt delays. Make
+	 * prev_interrupt_interval differ from interrupt_interval, so that
+	 * the first unmask writes them.
+	 */
+	WRITE_ONCE(rx_ring->prev_interrupt_interval,
+		   ~READ_ONCE(rx_ring->interrupt_interval));
 
 	return rc;
 err:
