@@ -1234,6 +1234,14 @@ static bool ena_try_rx_buf_page_reuse(struct ena_rx_buffer *rx_info, u16 buf_len
 {
 	struct ena_com_buf *ena_buf = &rx_info->ena_buf;
 
+	/* Don't reuse a page allocated from the emergency (pfmemalloc)
+	 * reserves. The stack drops skbs built on such pages for regular
+	 * sockets, so keeping the page in the ring would drop every packet
+	 * placed in it, even after the memory pressure is gone.
+	 */
+	if (unlikely(page_is_pfmemalloc(rx_info->page)))
+		return false;
+
 	/* More than ENA_MIN_RX_BUF_SIZE left in the reused buffer
 	 * for data + headroom + tailroom.
 	 */
@@ -1395,8 +1403,7 @@ struct sk_buff *ena_rx_skb_copybreak(struct ena_ring *rx_ring,
 	skb_mark_napi_id(skb, rx_ring->napi);
 #endif
 
-	/* Don't reuse the RX page if we're on the wrong NUMA */
-	if (page_to_nid(rx_info->page) != numa_mem_id())
+	if (!dev_page_is_reusable(rx_info->page))
 #ifdef ENA_PAGE_POOL_SUPPORT
 		ena_free_rx_page(rx_ring, true, rx_info);
 #else

@@ -31,6 +31,16 @@ static void ena_replace_cache_page(struct ena_ring *rx_ring,
 	if (IS_ERR(new_page))
 		return;
 
+	/* A page from the emergency (pfmemalloc) reserves would be recycled
+	 * by the cache forever. Keep the current page instead.
+	 */
+	if (unlikely(page_is_pfmemalloc(new_page))) {
+		dma_unmap_page(rx_ring->dev, dma, ENA_PAGE_SIZE,
+			       DMA_BIDIRECTIONAL);
+		__free_page(new_page);
+		return;
+	}
+
 	ena_put_unmap_cache_page(rx_ring, ena_page);
 
 	ena_page->page = new_page;
@@ -103,6 +113,15 @@ struct page *ena_lpc_get_page(struct ena_ring *rx_ring, dma_addr_t *dma,
 		page = ena_alloc_map_page(rx_ring, dma);
 		if (IS_ERR(page))
 			return page;
+
+		/* Don't cache a page allocated from the emergency (pfmemalloc)
+		 * reserves, as the cache would recycle it forever. Use it as a
+		 * regular, non-cached page instead.
+		 */
+		if (unlikely(page_is_pfmemalloc(page))) {
+			*is_lpc_page = false;
+			return page;
+		}
 
 		ena_page->page = page;
 		ena_page->dma_addr = *dma;

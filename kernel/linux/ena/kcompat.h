@@ -935,6 +935,14 @@ static inline unsigned int cpumask_local_spread(unsigned int i, int node)
 }
 #endif /* ENA_HAVE_CPUMASK_LOCAL_SPREAD */
 
+#ifndef ENA_HAVE_DEV_PAGE_IS_REUSABLE
+static inline bool dev_page_is_reusable(struct page *page)
+{
+	return likely(page_to_nid(page) == numa_mem_id() &&
+		      !page_is_pfmemalloc(page));
+}
+#endif /* ENA_HAVE_DEV_PAGE_IS_REUSABLE */
+
 #ifndef ENA_HAVE_UPDATE_AFFINITY_HINT
 static inline int irq_update_affinity_hint(unsigned int irq, const struct cpumask *m)
 {

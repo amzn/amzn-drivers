@@ -37,6 +37,12 @@ try_compile_async "#include <linux/cpumask.h>"           \
                   ""                                     \
                   "4.1.0 <= LINUX_VERSION_CODE"
 
+try_compile_async "#include <linux/skbuff.h>"            \
+                  "dev_page_is_reusable(NULL);"          \
+                  "ENA_HAVE_DEV_PAGE_IS_REUSABLE"        \
+                  ""                                     \
+                  "5.12.0 <= LINUX_VERSION_CODE"
+
 try_compile_async "#include <linux/interrupt.h>"         \
                   "irq_update_affinity_hint(0, NULL);"   \
                   "ENA_HAVE_UPDATE_AFFINITY_HINT"        \
