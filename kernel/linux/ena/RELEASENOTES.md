@@ -33,6 +33,16 @@ The driver was verified on the following distributions:
 * SUSE Linux Enterprise Server 12 SP2 or newer
 * SUSE Linux Enterprise Server 15 or newer
 
+## r2.19.0 release notes
+**Bug Fixes**
+* Stop polling a queue off its IRQ CPU
+* Don't keep pfmemalloc RX pages in the ring
+* Add memory barrier on XDP_TX path
+* Write interrupt moderation to newly created device queues
+
+**Minor Changes**
+* Update kernel version and distributions support
+
 ## r2.18.0 release notes
 **Bug Fixes**
 * Fix CPU and QID param order in Lost TX completions print
