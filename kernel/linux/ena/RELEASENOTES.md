@@ -2,15 +2,17 @@
 
 ## Supported Kernel Versions and Distributions
 
-ENA driver is supported on kernels 3.10 and above.
+ENA driver is supported on vanilla kernels 4.10 and above.
+
+Older kernels are supported only where the distribution has backported
+the required APIs; see the verified distributions below.
 
 The driver was verified on the following distributions:
 
 **RedHat:**
-* RedHat Enterprise Linux 7.0 or newer
+* RedHat Enterprise Linux 7.3 or newer
 
 **Ubuntu:**
-* Ubuntu Trusty 14.04 amd64 server
 * Ubuntu Xenial 16.04 amd64 server
 * Ubuntu Yakkety 16.10 amd64 server
 * Ubuntu Zesty 17.04 amd64 server
@@ -25,7 +27,7 @@ The driver was verified on the following distributions:
 * Amazon Linux AMI 2023
 
 **CentOS:**
-* CentOS 7.0 or newer
+* CentOS 7.3 or newer
 
 **SUSE:**
 * SUSE Linux Enterprise Server 12 SP2 or newer
