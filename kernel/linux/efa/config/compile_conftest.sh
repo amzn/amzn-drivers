@@ -7,7 +7,7 @@ make_opts=$2
 success=$3
 fail=$4
 
-make -C $tmpdir $make_opts >/dev/null 2>$tmpdir/output.log
+make -C "$tmpdir" $make_opts >/dev/null 2>"$tmpdir/output.log"
 err=$?
 
 if [[ "$err" -eq 0 ]] && [[ -n "$success" ]]; then
@@ -18,5 +18,5 @@ if [[ "$err" -ne 0 ]] && [[ -n "$fail" ]]; then
 	echo "#define $fail 1" >> config.h
 fi
 
-cat $tmpdir/output.log >> ../output.log
-rm -fr $tmpdir
+cat "$tmpdir/output.log" >> ../output.log
+rm -fr "$tmpdir"
