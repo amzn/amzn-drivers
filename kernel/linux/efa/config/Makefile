@@ -2,7 +2,7 @@
 # Copyright 2020-2026 Amazon.com, Inc. or its affiliates. All rights reserved.
 
 DRIVER_NAME = conftest
-ccflags-y += -Werror -Wno-unused-variable -Wno-uninitialized
+ccflags-y += -Werror -Wno-unused-variable -Wno-uninitialized -Wno-unused-value
 ifdef CONFIG_CC_IS_GCC
 ccflags-y += -Wno-maybe-uninitialized
 endif
