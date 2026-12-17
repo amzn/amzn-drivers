@@ -3525,10 +3525,8 @@ int ena_com_config_dev_mode(struct ena_com_dev *ena_dev,
 	u32 llq_max_header_size;
 	int rc;
 
-	if (!llq_features->max_llq_num) {
-		ena_dev->tx_mem_queue_type = ENA_ADMIN_PLACEMENT_POLICY_HOST;
-		return 0;
-	}
+	if (!llq_features->max_llq_num)
+		return -EINVAL;
 
 	rc = ena_com_config_llq_info(ena_dev, llq_features, llq_default_cfg);
 	if (unlikely(rc))
