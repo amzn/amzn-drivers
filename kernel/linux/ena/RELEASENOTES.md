@@ -33,6 +33,22 @@ The driver was verified on the following distributions:
 * SUSE Linux Enterprise Server 12 SP2 or newer
 * SUSE Linux Enterprise Server 15 or newer
 
+## r3.0.0 release notes
+**New Features**
+* TX Host LLQ placement mode
+* sysfs control of the TX LLQ placement policy
+* Lower the minimum TX ring size to 64
+
+**Bug Fixes**
+* Reset device before freeing admin queues on restore error
+* Send the LLQ configuration to the device only after it is validated
+
+**Minor Changes**
+* Remove x86 TX LLQ write barrier
+* Return an error on zero LLQ entry size instead of forcing host mode
+* Make ena_set_queues_placement_policy() return void
+* Add TX placement information to queue allocation failure prints
+
 ## r2.19.0 release notes
 **Bug Fixes**
 * Stop polling a queue off its IRQ CPU

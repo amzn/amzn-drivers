@@ -3,7 +3,7 @@
 # Author: Cristian Gafton <gafton@amazon.com>
 
 NAME	= ena
-VERSION	= 2.19.0
+VERSION	= 3.0.0
 
 TOPDIR	:= $(shell git rev-parse --show-toplevel)
 
