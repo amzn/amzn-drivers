@@ -343,6 +343,15 @@ static struct ena_comp_ctx *ena_com_submit_admin_cmd(struct ena_com_admin_queue 
 	return comp_ctx;
 }
 
+static size_t ena_com_get_io_sq_desc_addr_size(struct ena_com_dev *ena_dev,
+					       struct ena_com_io_sq *io_sq)
+{
+	if (ena_com_sq_is_host_llq(io_sq))
+		return ena_dev->llq_info.common.desc_list_entry_size * io_sq->q_depth;
+
+	return io_sq->desc_entry_size * io_sq->q_depth;
+}
+
 static int ena_com_init_io_sq(struct ena_com_dev *ena_dev,
 			      struct ena_com_create_io_ctx *ctx,
 			      struct ena_com_io_sq *io_sq)
@@ -356,11 +365,11 @@ static int ena_com_init_io_sq(struct ena_com_dev *ena_dev,
 		(io_sq->direction == ENA_COM_IO_QUEUE_DIRECTION_TX) ?
 		sizeof(struct ena_eth_io_tx_desc) :
 		sizeof(struct ena_eth_io_rx_desc);
-
-	size = io_sq->desc_entry_size * io_sq->q_depth;
 	io_sq->bus = ena_dev->bus;
 
-	if (io_sq->mem_queue_type == ENA_ADMIN_PLACEMENT_POLICY_HOST) {
+	if (!ena_com_sq_is_device_llq(io_sq)) {
+		size = ena_com_get_io_sq_desc_addr_size(ena_dev, io_sq);
+
 		io_sq->desc_addr.virt_addr =
 			dma_zalloc_coherent(ena_dev->dmadev, size, &io_sq->desc_addr.phys_addr,
 					    GFP_KERNEL);
@@ -394,21 +403,33 @@ static int ena_com_init_io_sq(struct ena_com_dev *ena_dev,
 			netdev_err(ena_dev->net_device, "Bounce buffer memory allocation failed\n");
 			return -ENOMEM;
 		}
+	}
 
+	if (ena_com_sq_is_llq(io_sq)) {
 		memcpy(&io_sq->llq_runtime.common, &ena_dev->llq_info.common,
 		       sizeof(io_sq->llq_runtime.common));
 
-		/* Initiate the first bounce buffer */
-		io_sq->llq_buf_ctrl.curr_llq_entry =
-			ena_com_get_next_bounce_buffer(&io_sq->bounce_buf_ctrl);
+		if (ena_com_sq_is_device_llq(io_sq)) {
+			io_sq->llq_buf_ctrl.curr_llq_entry =
+				ena_com_get_next_bounce_buffer(&io_sq->bounce_buf_ctrl);
+			io_sq->llq_runtime.max_entries_in_tx_burst =
+				ena_dev->llq_info.dev_llq_max_entries_in_tx_burst;
+		} else {
+			io_sq->llq_buf_ctrl.curr_llq_entry =
+				io_sq->desc_addr.virt_addr;
+			io_sq->llq_runtime.max_entries_in_tx_burst =
+				ena_dev->llq_info.host_llq_max_entries_in_tx_burst;
+		}
+
+		/* Initialize the first LLQ entry */
 		memset(io_sq->llq_buf_ctrl.curr_llq_entry,
 		       0x0, io_sq->llq_runtime.common.desc_list_entry_size);
 		io_sq->llq_buf_ctrl.descs_left_in_line =
 			io_sq->llq_runtime.common.descs_num_before_header;
 
-		if (io_sq->llq_runtime.common.max_entries_in_tx_burst > 0)
+		if (io_sq->llq_runtime.max_entries_in_tx_burst > 0)
 			io_sq->llq_runtime.entries_in_tx_burst_left =
-				io_sq->llq_runtime.common.max_entries_in_tx_burst;
+				io_sq->llq_runtime.max_entries_in_tx_burst;
 	}
 
 	io_sq->tail = 0;
@@ -916,10 +937,29 @@ static int ena_com_config_llq_info(struct ena_com_dev *ena_dev,
 		!!(llq_accel_mode_get.supported_flags &
 		   BIT(ENA_ADMIN_DISABLE_META_CACHING));
 
-	if (llq_accel_mode_get.supported_flags & BIT(ENA_ADMIN_LIMIT_TX_BURST))
-		llq_info->common.max_entries_in_tx_burst =
-			llq_accel_mode_get.max_tx_burst_size /
+	if (llq_accel_mode_get.supported_flags & BIT(ENA_ADMIN_LIMIT_TX_BURST)) {
+		llq_info->dev_llq_max_entries_in_tx_burst =
+			llq_accel_mode_get.dev_llq_max_tx_burst_size /
 			llq_info->common.desc_list_entry_size;
+		if (llq_features->feature_version >= ENA_ADMIN_LLQ_FEATURE_VERSION_2)
+			llq_info->host_llq_max_entries_in_tx_burst =
+				llq_accel_mode_get.host_llq_max_tx_burst_size /
+				llq_info->common.desc_list_entry_size;
+	}
+
+	llq_info->dev_llq_max_depth = llq_features->dev_llq_max_depth;
+	llq_info->dev_llq_max_wide_llq_depth =
+		llq_features->dev_llq_max_wide_llq_depth;
+
+	if (llq_features->feature_version >= ENA_ADMIN_LLQ_FEATURE_VERSION_2) {
+		llq_info->supported_modes = llq_features->supported_modes;
+		llq_info->recommended_modes = llq_features->recommended_modes;
+		llq_info->host_llq_max_depth = llq_features->host_llq_max_depth;
+		llq_info->host_llq_max_wide_llq_depth =
+			llq_features->host_llq_max_wide_llq_depth;
+	} else {
+		llq_info->supported_modes = ENA_ADMIN_LLQ_MODE_DEVICE_LLQ_BIT;
+	}
 
 	return 0;
 }
@@ -1029,7 +1069,7 @@ static void ena_com_io_queue_free(struct ena_com_dev *ena_dev,
 	}
 
 	if (io_sq->desc_addr.virt_addr) {
-		size = io_sq->desc_entry_size * io_sq->q_depth;
+		size = ena_com_get_io_sq_desc_addr_size(ena_dev, io_sq);
 
 		dma_free_coherent(ena_dev->dmadev, size, io_sq->desc_addr.virt_addr,
 				  io_sq->desc_addr.phys_addr);
@@ -1397,7 +1437,7 @@ static int ena_com_create_io_sq(struct ena_com_dev *ena_dev,
 	create_cmd.cq_idx = cq_idx;
 	create_cmd.sq_depth = io_sq->q_depth;
 
-	if (io_sq->mem_queue_type == ENA_ADMIN_PLACEMENT_POLICY_HOST) {
+	if (!ena_com_sq_is_device_llq(io_sq)) {
 		ret = ena_com_mem_addr_set(ena_dev,
 					   &create_cmd.sq_ba,
 					   io_sq->desc_addr.phys_addr);
@@ -1422,7 +1462,7 @@ static int ena_com_create_io_sq(struct ena_com_dev *ena_dev,
 	io_sq->db_addr = (u32 __iomem *)((uintptr_t)ena_dev->reg_bar +
 		(uintptr_t)cmd_completion.sq_doorbell_offset);
 
-	if (io_sq->mem_queue_type == ENA_ADMIN_PLACEMENT_POLICY_DEV) {
+	if (ena_com_sq_is_device_llq(io_sq)) {
 		io_sq->desc_addr.pbuf_dev_addr =
 			(u8 __iomem *)((uintptr_t)ena_dev->mem_bar +
 			cmd_completion.llq_descriptors_offset);
@@ -2447,7 +2487,7 @@ int ena_com_get_dev_attr_feat(struct ena_com_dev *ena_dev,
 		return rc;
 
 	rc = ena_com_get_feature(ena_dev, &get_resp,
-				 ENA_ADMIN_LLQ, ENA_ADMIN_LLQ_FEATURE_VERSION_1);
+				 ENA_ADMIN_LLQ, ENA_ADMIN_LLQ_FEATURE_VERSION_2);
 	if (!rc)
 		memcpy(&get_feat_ctx->llq, &get_resp.u.llq, sizeof(get_resp.u.llq));
 	else if (rc == -EOPNOTSUPP)
@@ -3512,11 +3552,14 @@ unsigned int ena_com_get_nonadaptive_moderation_interval_rx(struct ena_com_dev *
 	return ena_dev->intr_moder_rx_interval;
 }
 
-int ena_com_config_dev_mode(struct ena_com_dev *ena_dev,
+int ena_com_config_llq_mode(struct ena_com_dev *ena_dev,
 			    struct ena_admin_feature_llq_desc *llq_features,
-			    struct ena_llq_configurations *llq_default_cfg)
+			    struct ena_llq_configurations *llq_default_cfg,
+			    bool has_mem_bar)
 {
 	struct ena_com_llq_info *llq_info = &ena_dev->llq_info;
+	bool device_llq_supported;
+	bool host_llq_supported;
 	u32 llq_max_header_size;
 	int rc;
 
@@ -3526,6 +3569,21 @@ int ena_com_config_dev_mode(struct ena_com_dev *ena_dev,
 	rc = ena_com_config_llq_info(ena_dev, llq_features, llq_default_cfg);
 	if (unlikely(rc))
 		return rc;
+
+	if (unlikely(!has_mem_bar && ena_com_device_llq_mode_supported(ena_dev))) {
+		netdev_err(ena_dev->net_device,
+			   "Device LLQ is advertised as supported but device doesn't expose mem bar, disabling Device LLQ\n");
+		llq_info->supported_modes &= ~ENA_ADMIN_LLQ_MODE_DEVICE_LLQ_BIT;
+	}
+
+	device_llq_supported = ena_com_device_llq_mode_supported(ena_dev);
+	host_llq_supported = ena_com_host_llq_mode_supported(ena_dev);
+
+	if (!device_llq_supported && !host_llq_supported) {
+		netdev_err(ena_dev->net_device,
+			   "LLQ is advertised as supported but no LLQ mode is supported\n");
+		return -EINVAL;
+	}
 
 	llq_max_header_size = llq_info->common.desc_list_entry_size -
 		(llq_info->common.descs_num_before_header * sizeof(struct ena_eth_io_tx_desc));
@@ -3542,7 +3600,11 @@ int ena_com_config_dev_mode(struct ena_com_dev *ena_dev,
 	}
 
 	ena_dev->tx_max_header_size = llq_max_header_size;
-	ena_dev->tx_mem_queue_type = ENA_ADMIN_PLACEMENT_POLICY_DEV;
+
+	if (device_llq_supported)
+		ena_dev->tx_mem_queue_type = ENA_ADMIN_PLACEMENT_POLICY_DEVICE_LLQ;
+	else
+		ena_dev->tx_mem_queue_type = ENA_ADMIN_PLACEMENT_POLICY_HOST_LLQ;
 
 	return 0;
 }

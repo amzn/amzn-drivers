@@ -111,7 +111,6 @@ struct ena_com_llq_info_common {
 	u16 desc_list_entry_size;
 	u16 descs_num_before_header;
 	u16 descs_per_entry;
-	u16 max_entries_in_tx_burst;
 	bool disable_meta_caching;
 };
 
@@ -121,10 +120,46 @@ struct ena_com_llq_info {
 	u16 desc_stride_ctrl;
 	u16 desc_list_entry_size_ctrl;
 	u8 feature_version;
+
+	/* Max burst in LLQ entries for DEVICE_LLQ (push) mode. */
+	u16 dev_llq_max_entries_in_tx_burst;
+
+	/* Max burst in LLQ entries for HOST_LLQ (pull) mode. */
+	u16 host_llq_max_entries_in_tx_burst;
+
+	/* Max LLQ depth in LLQ entries, per mode, as reported by the device. */
+	u32 dev_llq_max_depth;
+	u16 host_llq_max_depth;
+
+	/* Max wide LLQ depth in LLQ entries, per mode, as reported by the
+	 * device. 0 = not advertised.
+	 */
+	u16 dev_llq_max_wide_llq_depth;
+	u16 host_llq_max_wide_llq_depth;
+
+	/* Bitmap of LLQ modes usable for this device, encoded with
+	 * ENA_ADMIN_LLQ_MODE_*_BIT values. Populated from the device for
+	 * feature version 2 and above; for earlier versions the device does
+	 * not report a bitmap and DEVICE_LLQ is assumed. DEVICE_LLQ is
+	 * cleared when the device does not expose a mem BAR.
+	 */
+	u8 supported_modes;
+
+	/* Bitmap of LLQ modes recommended by the device.
+	 * Encoded with ENA_ADMIN_LLQ_MODE_*_BIT values.
+	 * Zero when the feature version predates bitmap reporting.
+	 */
+	u8 recommended_modes;
 };
 
+/* Per-io_sq LLQ runtime state, selected at SQ create time. */
 struct ena_com_llq_info_runtime {
 	struct ena_com_llq_info_common common;
+	/* Active max burst in LLQ entries (0 = no limit), selected at SQ create
+	 * time from the per-mode values in struct ena_com_llq_info based on
+	 * tx_mem_queue_type, so the hot path reads a single field.
+	 */
+	u16 max_entries_in_tx_burst;
 	u16 entries_in_tx_burst_left;
 };
 
@@ -1139,15 +1174,30 @@ unsigned int ena_com_get_nonadaptive_moderation_interval_tx(struct ena_com_dev *
  */
 unsigned int ena_com_get_nonadaptive_moderation_interval_rx(struct ena_com_dev *ena_dev);
 
-/* ena_com_config_dev_mode - Configure the placement policy of the device.
+/* ena_com_config_llq_mode - Configure the LLQ placement mode of the device.
  * @ena_dev: ENA communication layer struct
  * @llq_features: LLQ feature descriptor, retrieve via
- *		   ena_com_get_dev_attr_feat.
- * @ena_llq_config: The default driver LLQ parameters configurations
+ *                ena_com_get_dev_attr_feat.
+ * @llq_default_config: The default driver LLQ parameters configurations
+ * @has_mem_bar: Whether ena_dev->mem_bar is mapped and usable. Mapping the
+ *               mem bar is platform specific, so the caller must report it.
+ *               Pass false to exclude DEVICE_LLQ from the selection below.
+ *
+ * Negotiates the LLQ configuration and selects tx_mem_queue_type:
+ * DEVICE_LLQ when the device supports it, otherwise HOST_LLQ. The modes
+ * recommended by the device are not used for the selection.
+ *
+ * DEVICE_LLQ is reported as supported, and selected, only when @has_mem_bar
+ * was true. ena_dev->mem_bar is therefore usable whenever tx_mem_queue_type
+ * is DEVICE_LLQ.
+ *
+ * @return - 0 on success, negative value on failure. On failure the caller
+ *	     should fall back to host placement policy.
  */
-int ena_com_config_dev_mode(struct ena_com_dev *ena_dev,
+int ena_com_config_llq_mode(struct ena_com_dev *ena_dev,
 			    struct ena_admin_feature_llq_desc *llq_features,
-			    struct ena_llq_configurations *llq_default_config);
+			    struct ena_llq_configurations *llq_default_config,
+			    bool has_mem_bar);
 
 /* ena_com_get_missing_admin_interrupt - Return if there is a missing admin interrupt
  * @ena_dev: ENA communication layer struct
@@ -1244,6 +1294,16 @@ static inline bool ena_com_sq_is_llq(struct ena_com_io_sq *io_sq)
 	return io_sq->mem_queue_type != ENA_ADMIN_PLACEMENT_POLICY_HOST;
 }
 
+static inline bool ena_com_sq_is_device_llq(struct ena_com_io_sq *io_sq)
+{
+	return io_sq->mem_queue_type == ENA_ADMIN_PLACEMENT_POLICY_DEVICE_LLQ;
+}
+
+static inline bool ena_com_sq_is_host_llq(struct ena_com_io_sq *io_sq)
+{
+	return io_sq->mem_queue_type == ENA_ADMIN_PLACEMENT_POLICY_HOST_LLQ;
+}
+
 static inline bool ena_com_get_adaptive_moderation_enabled(struct ena_com_dev *ena_dev)
 {
 	return ena_dev->adaptive_coalescing;
@@ -1303,6 +1363,70 @@ static inline bool ena_com_get_cap(struct ena_com_dev *ena_dev,
 				   enum ena_admin_aq_caps_id cap_id)
 {
 	return !!(ena_dev->capabilities & BIT(cap_id));
+}
+
+/* ena_com_host_llq_mode_supported - query whether host LLQ placement mode
+ * is supported by the device.
+ * @ena_dev: ENA communication layer struct
+ *
+ * @return - true if host LLQ mode is supported, false otherwise
+ */
+static inline bool ena_com_host_llq_mode_supported(struct ena_com_dev *ena_dev)
+{
+	return !!(ena_dev->llq_info.supported_modes &
+		  ENA_ADMIN_LLQ_MODE_HOST_LLQ_BIT);
+}
+
+/* ena_com_device_llq_mode_supported - query whether device LLQ placement mode
+ * is supported by the device.
+ * @ena_dev: ENA communication layer struct
+ *
+ * Only meaningful after ena_com_config_llq_info() has populated llq_info.
+ *
+ * @return - true if device LLQ mode is supported, false otherwise
+ */
+static inline bool ena_com_device_llq_mode_supported(struct ena_com_dev *ena_dev)
+{
+	return !!(ena_dev->llq_info.supported_modes &
+		  ENA_ADMIN_LLQ_MODE_DEVICE_LLQ_BIT);
+}
+
+/* ena_com_host_llq_mode_recommended - query whether host LLQ placement mode
+ * is recommended by the device.
+ * @ena_dev: ENA communication layer struct
+ *
+ * @return - true if host LLQ mode is recommended, false otherwise
+ */
+static inline bool ena_com_host_llq_mode_recommended(struct ena_com_dev *ena_dev)
+{
+	return !!(ena_dev->llq_info.recommended_modes &
+		  ENA_ADMIN_LLQ_MODE_HOST_LLQ_BIT);
+}
+
+/* ena_com_get_llq_max_depth - max LLQ depth for the selected placement mode.
+ * @ena_dev: ENA communication layer struct
+ *
+ * @return - max depth in LLQ entries
+ */
+static inline u32 ena_com_get_llq_max_depth(struct ena_com_dev *ena_dev)
+{
+	if (ena_dev->tx_mem_queue_type == ENA_ADMIN_PLACEMENT_POLICY_HOST_LLQ)
+		return ena_dev->llq_info.host_llq_max_depth;
+
+	return ena_dev->llq_info.dev_llq_max_depth;
+}
+
+/* ena_com_get_llq_max_wide_depth - max wide LLQ depth for the selected mode.
+ * @ena_dev: ENA communication layer struct
+ *
+ * @return - max wide depth in LLQ entries, 0 if the device did not advertise one
+ */
+static inline u16 ena_com_get_llq_max_wide_depth(struct ena_com_dev *ena_dev)
+{
+	if (ena_dev->tx_mem_queue_type == ENA_ADMIN_PLACEMENT_POLICY_HOST_LLQ)
+		return ena_dev->llq_info.host_llq_max_wide_llq_depth;
+
+	return ena_dev->llq_info.dev_llq_max_wide_llq_depth;
 }
 
 /* ena_com_get_customer_metric_support - query whether device supports a given customer metric.

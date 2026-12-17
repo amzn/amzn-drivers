@@ -81,6 +81,8 @@ enum ena_admin_llq_feature_version {
 	ENA_ADMIN_LLQ_FEATURE_VERSION_0_LEGACY      = 0,
 	/* support entry_size recommendation by device */
 	ENA_ADMIN_LLQ_FEATURE_VERSION_1             = 1,
+	/* support host LLQ mode */
+	ENA_ADMIN_LLQ_FEATURE_VERSION_2             = 2,
 };
 
 /* device capabilities */
@@ -94,12 +96,23 @@ enum ena_admin_aq_caps_id {
 };
 
 enum ena_admin_placement_policy_type {
+	ENA_ADMIN_PLACEMENT_POLICY_INVALID          = 0,
 	/* descriptors and headers are in host memory */
 	ENA_ADMIN_PLACEMENT_POLICY_HOST             = 1,
-	/* descriptors and headers are in device memory (a.k.a Low Latency
-	 * Queue)
+	/* descriptors are in host memory in LLQ format
+	 * (headers are copied into the descriptor)
 	 */
-	ENA_ADMIN_PLACEMENT_POLICY_DEV              = 3,
+	ENA_ADMIN_PLACEMENT_POLICY_HOST_LLQ         = 2,
+	/* descriptors are in device memory in LLQ format
+	 * (headers are copied into the descriptor)
+	 */
+	ENA_ADMIN_PLACEMENT_POLICY_DEVICE_LLQ       = 3,
+};
+
+/* LLQ mode bits used by supported_modes / recommended_modes bitmaps. */
+enum ena_admin_llq_mode_bit {
+	ENA_ADMIN_LLQ_MODE_HOST_LLQ_BIT             = BIT(0),
+	ENA_ADMIN_LLQ_MODE_DEVICE_LLQ_BIT           = BIT(1),
 };
 
 enum ena_admin_link_types {
@@ -282,8 +295,10 @@ struct ena_admin_aq_create_sq_cmd {
 	/* 3:0 : placement_policy - Describing where the SQ
 	 *    descriptor ring and the SQ packet headers reside:
 	 *    0x1 - descriptors and headers are in OS memory,
+	 *    0x2 - descriptors are in OS memory, headers are in
+	 *    the descriptors (host LLQ),
 	 *    0x3 - descriptors and headers in device memory
-	 *    (a.k.a Low Latency Queue)
+	 *    (device LLQ)
 	 * 6:4 : completion_policy - Describing what policy
 	 *    to use for generation completion entry (cqe) in
 	 *    the CQ associated with this SQ: 0x0 - cqe for each
@@ -648,8 +663,17 @@ struct ena_admin_accel_mode_get {
 	/* bit field of enum ena_admin_accel_mode_feat */
 	u16 supported_flags;
 
-	/* maximum burst size between two doorbells. The size is in bytes */
-	u16 max_tx_burst_size;
+	/* Maximum burst size between two doorbells for DEVICE_LLQ mode,
+	 * in bytes. Zero means no limit.
+	 */
+	u16 dev_llq_max_tx_burst_size;
+
+	/* Maximum burst size between two doorbells for HOST_LLQ mode,
+	 * in bytes. Zero means no limit.
+	 */
+	u16 host_llq_max_tx_burst_size;
+
+	u16 reserved;
 };
 
 struct ena_admin_accel_mode_set {
@@ -672,7 +696,8 @@ struct ena_admin_accel_mode_req {
 struct ena_admin_feature_llq_desc {
 	u32 max_llq_num;
 
-	u32 max_llq_depth;
+	/* Max LLQ depth for DEVICE_LLQ (push) mode, in LLQ entries. */
+	u32 dev_llq_max_depth;
 
 	/* specify the header locations the device supports. bitfield of enum
 	 * ena_admin_llq_header_location.
@@ -721,13 +746,35 @@ struct ena_admin_feature_llq_desc {
 	 */
 	u8 entry_size_recommended;
 
-	/* max depth of wide llq, or 0 for N/A */
-	u16 max_wide_llq_depth;
+	/* Max wide LLQ depth for DEVICE_LLQ (push) mode, in LLQ entries.
+	 * 0 = not advertised.
+	 */
+	u16 dev_llq_max_wide_llq_depth;
 
 	/* accelerated low latency queues requirement. driver needs to
 	 * support those requirements in order to use accelerated llq
 	 */
 	struct ena_admin_accel_mode_req accel_mode;
+
+	/* Bitmap of LLQ modes supported by the device.
+	 * Encoded with ENA_ADMIN_LLQ_MODE_*_BIT values.
+	 */
+	u8 supported_modes;
+
+	/* Bitmap of LLQ modes recommended by the device.
+	 * Encoded with ENA_ADMIN_LLQ_MODE_*_BIT values.
+	 */
+	u8 recommended_modes;
+
+	/* Max LLQ depth for HOST_LLQ (pull) mode, in LLQ entries. */
+	u16 host_llq_max_depth;
+
+	/* Max wide LLQ depth for HOST_LLQ (pull) mode, in LLQ entries.
+	 * 0 = not advertised.
+	 */
+	u16 host_llq_max_wide_llq_depth;
+
+	u16 reserved;
 };
 
 struct ena_admin_feature_hw_ts_desc {

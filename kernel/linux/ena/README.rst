@@ -304,6 +304,12 @@ Module Parameters
   Controls the enablement of the PHC feature. The default value is 0 (Disabled).
   Notice that PHC must be supported by the kernel and the device.
 
+:force_llq_policy_mode:
+  Controls the TX LLQ placement policy. When set to 0, if supported, TX
+  descriptors will be allocated in host memory (Host LLQ). Otherwise, if set to
+  1, TX descriptors will be allocated in device memory (Device LLQ). When set to
+  2, or left unset, Device LLQ is used if supported, otherwise Host LLQ.
+
 Disable Predictable Network Names:
 ==================================
 
@@ -410,14 +416,14 @@ with it.
 The SQs and CQs are implemented as descriptor rings in contiguous
 physical memory.
 
-The ENA driver supports two Queue Operation modes for Tx SQs:
+The ENA driver supports three Queue Operation modes for Tx SQs:
 
-- **Regular mode:**
+- **Host mode:**
   In this mode the Tx SQs reside in the host's memory. The ENA
   device fetches the ENA Tx descriptors and packet data from host
   memory.
 
-- **Low Latency Queue (LLQ) mode or "push-mode":**
+- **Device Low Latency Queue (LLQ) mode or "push-mode":**
   In this mode the driver pushes the transmit descriptors and the
   first few bytes of the packet (negotiable parameter)
   directly to the ENA device memory space.
@@ -427,9 +433,19 @@ The ENA driver supports two Queue Operation modes for Tx SQs:
 
   **Note that** not all ENA devices support LLQ, and this feature is negotiated
   with the device upon initialization. If the ENA device does not
-  support LLQ mode, the driver falls back to the regular mode.
+  support any LLQ mode, the driver falls back to the Host mode.
 
-The Rx SQs support only the regular mode.
+- **Host LLQ mode or "pull-mode":**
+  Operates the same as Device LLQ mode, but the descriptors reside in host
+  memory instead of device memory. The ENA device pulls the descriptors
+  from host memory rather than having the driver push them to the device.
+
+  **Note that** not all ENA devices support all LLQ modes, and the mode is
+  negotiated with the device upon initialization. Host LLQ is used only when
+  requested by the user, or when the device supports Host LLQ but not Device
+  LLQ mode.
+
+The Rx SQs support only the Host mode.
 
 The driver supports multi-queue for both Tx and Rx. This has various
 benefits:
@@ -489,6 +505,27 @@ Adaptive coalescing can be switched on/off through ``ethtool(8)`` using
 
 More information about Adaptive Interrupt Moderation (DIM) can be found in
 https://elixir.bootlin.com/linux/latest/source/Documentation/networking/net_dim.rst
+
+TX queue operation mode
+=======================
+
+TX SQs support three operation modes:
+- Host mode
+- Device LLQ mode or "push-mode"
+- Host LLQ mode or "pull-mode"
+
+**Note:** By default, Device LLQ is used on devices that support it,
+otherwise Host LLQ.
+
+On supporting EC2 Nitro instances, TX queue operation mode can be modified using:
+
+- **module parameter:**
+
+.. code-block:: shell
+
+  sudo insmod ena.ko force_llq_policy_mode=<value> [0 - Host LLQ mode, 1 - Device LLQ mode, 2 - default policy]
+
+**Note:** Host mode is not configurable.
 
 .. _`RX copybreak`:
 
@@ -590,8 +627,8 @@ Large LLQ can be configured in several ways:
 
   ethtool -G [interface] tx-push-buf-len [number of bytes: 96 or 224]
 
-Note that the minimal requirements for using ethtool are Linux Kernel v6.4 and
-above and ethtool v6.4 and above.
+Note that the minimal requirements for using ethtool are Linux Kernel >= v6.4
+and ethtool >= v6.4.
 
 - **sysfs:**
 
@@ -858,7 +895,7 @@ Tx
 
 - Maps data buffers (``skb->data`` and frags).
 - Populates ``ena_buf`` for the push buffer (if the driver and device are
-  in push mode).
+  in an LLQ mode).
 - Prepares ENA bufs for the remaining frags.
 - Allocates a new request ID from the empty ``req_id`` ring. The request
   ID is the index of the packet in the Tx info. This is used for

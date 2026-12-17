@@ -105,6 +105,10 @@ module_param(phc_enable, uint, 0444);
 MODULE_PARM_DESC(phc_enable, "Enable PHC.\n");
 
 #endif /* ENA_PHC_SUPPORT */
+static int force_llq_policy_mode = FORCE_LLQ_POLICY_MODE_AUTO;
+module_param(force_llq_policy_mode, int, 0444);
+MODULE_PARM_DESC(force_llq_policy_mode, "Force TX LLQ placement policy, if supported. 0 - Host LLQ, 1 - Device LLQ, 2 - default (Device LLQ if supported, otherwise Host LLQ)\n");
+
 static struct ena_aenq_handlers aenq_handlers;
 
 static struct workqueue_struct *ena_wq;
@@ -4147,7 +4151,6 @@ static const struct netdev_stat_ops ena_stat_ops = {
 static int ena_calc_io_queue_size(struct ena_adapter *adapter,
 				  struct ena_com_dev_get_features_ctx *get_feat_ctx)
 {
-	struct ena_admin_feature_llq_desc *llq = &get_feat_ctx->llq;
 	u32 max_tx_queue_size, max_rx_queue_size, tx_queue_size;
 	struct ena_com_dev *ena_dev = adapter->ena_dev;
 
@@ -4175,7 +4178,7 @@ static int ena_calc_io_queue_size(struct ena_adapter *adapter,
 
 		if (ena_dev_is_llq(ena_dev))
 			max_tx_queue_size = min_t(u32, max_tx_queue_size,
-						  llq->max_llq_depth);
+						  ena_com_get_llq_max_depth(ena_dev));
 		else
 			max_tx_queue_size = min_t(u32, max_tx_queue_size,
 						  max_queue_ext->max_tx_sq_depth);
@@ -4193,7 +4196,7 @@ static int ena_calc_io_queue_size(struct ena_adapter *adapter,
 
 		if (ena_dev_is_llq(ena_dev))
 			max_tx_queue_size = min_t(u32, max_tx_queue_size,
-						  llq->max_llq_depth);
+						  ena_com_get_llq_max_depth(ena_dev));
 		else
 			max_tx_queue_size = min_t(u32, max_tx_queue_size,
 						  max_queues->max_sq_depth);
@@ -4207,15 +4210,16 @@ static int ena_calc_io_queue_size(struct ena_adapter *adapter,
 	if (adapter->llq_hdr_size_policy == ENA_LLQ_HEADER_SIZE_POLICY_LARGE) {
 		if (ena_dev_is_llq(ena_dev)) {
 			u32 max_wide_llq_size = max_tx_queue_size;
+			u16 max_wide_depth = ena_com_get_llq_max_wide_depth(ena_dev);
 
-			if (llq->max_wide_llq_depth == 0) {
+			if (max_wide_depth == 0) {
 				/* if there is no large llq max depth from device, we divide
 				 * the queue size by 2, leaving the amount of memory
 				 * used by the queues unchanged.
 				 */
 				max_wide_llq_size /= 2;
-			} else if (llq->max_wide_llq_depth < max_wide_llq_size) {
-				max_wide_llq_size = llq->max_wide_llq_depth;
+			} else if (max_wide_depth < max_wide_llq_size) {
+				max_wide_llq_size = max_wide_depth;
 			}
 			if (max_wide_llq_size != max_tx_queue_size) {
 				max_tx_queue_size = max_wide_llq_size;
@@ -4299,6 +4303,29 @@ static void ena_set_forced_llq_size_policy(struct ena_adapter *adapter)
 	}
 }
 
+static void ena_set_forced_llq_placement_policy(struct ena_adapter *adapter)
+{
+	/* user selection is prioritized on top of the default policy */
+	switch (force_llq_policy_mode) {
+	case FORCE_LLQ_POLICY_MODE_HOST_LLQ:
+		adapter->requested_placement_policy =
+			ENA_ADMIN_PLACEMENT_POLICY_HOST_LLQ;
+		break;
+	case FORCE_LLQ_POLICY_MODE_DEVICE_LLQ:
+		adapter->requested_placement_policy =
+			ENA_ADMIN_PLACEMENT_POLICY_DEVICE_LLQ;
+		break;
+	case FORCE_LLQ_POLICY_MODE_AUTO:
+		/* Force nothing, use the default policy */
+		break;
+	default:
+		dev_warn(&adapter->pdev->dev,
+			 "Invalid force_llq_policy_mode %d, using the default policy\n",
+			 force_llq_policy_mode);
+		break;
+	}
+}
+
 static void ena_set_llq_configurations(struct ena_adapter *adapter,
 				       struct ena_llq_configurations *llq_config,
 				       struct ena_admin_feature_llq_desc *llq)
@@ -4339,27 +4366,58 @@ static void ena_set_queues_placement_policy(struct pci_dev *pdev,
 					    struct ena_admin_feature_llq_desc *llq,
 					    struct ena_llq_configurations *llq_default_configurations)
 {
+	struct ena_adapter *adapter = pci_get_drvdata(pdev);
 	int rc;
+
+	ena_dev->tx_mem_queue_type = ENA_ADMIN_PLACEMENT_POLICY_HOST;
 
 	if (!(ena_dev->supported_features & BIT(ENA_ADMIN_LLQ))) {
 		dev_warn(&pdev->dev,
-			"LLQ is not supported Fallback to host mode policy.\n");
-		ena_dev->tx_mem_queue_type = ENA_ADMIN_PLACEMENT_POLICY_HOST;
+			"LLQ is not supported. Fallback to host mode policy.\n");
 		return;
 	}
 
-	if (!ena_dev->mem_bar) {
-		netdev_err(ena_dev->net_device,
-			   "LLQ is advertised as supported but device doesn't expose mem bar\n");
-		ena_dev->tx_mem_queue_type = ENA_ADMIN_PLACEMENT_POLICY_HOST;
-		return;
-	}
-
-	rc = ena_com_config_dev_mode(ena_dev, llq, llq_default_configurations);
+	rc = ena_com_config_llq_mode(ena_dev, llq, llq_default_configurations,
+				     !!ena_dev->mem_bar);
 	if (unlikely(rc)) {
 		dev_err(&pdev->dev,
-			"Failed to configure the device mode.  Fallback to host mode policy.\n");
-		ena_dev->tx_mem_queue_type = ENA_ADMIN_PLACEMENT_POLICY_HOST;
+			"Failed to configure the LLQ mode. Fallback to host mode policy.\n");
+		return;
+	}
+
+	/* Check for user request override */
+	if (adapter->requested_placement_policy != ENA_ADMIN_PLACEMENT_POLICY_INVALID &&
+	    (adapter->requested_placement_policy != ena_dev->tx_mem_queue_type)) {
+		switch (adapter->requested_placement_policy) {
+		case ENA_ADMIN_PLACEMENT_POLICY_DEVICE_LLQ:
+			if (ena_com_device_llq_mode_supported(ena_dev)) {
+				ena_dev->tx_mem_queue_type = ENA_ADMIN_PLACEMENT_POLICY_DEVICE_LLQ;
+			} else {
+				dev_warn(&pdev->dev,
+					 "Device LLQ mode is not supported, staying in Host LLQ mode.\n");
+				/* Drop the rejected request so that a later
+				 * reset does not apply it.
+				 */
+				adapter->requested_placement_policy =
+					ENA_ADMIN_PLACEMENT_POLICY_INVALID;
+			}
+			break;
+		case ENA_ADMIN_PLACEMENT_POLICY_HOST_LLQ:
+			if (ena_com_host_llq_mode_supported(ena_dev)) {
+				ena_dev->tx_mem_queue_type = ENA_ADMIN_PLACEMENT_POLICY_HOST_LLQ;
+			} else {
+				dev_warn(&pdev->dev,
+					 "Host LLQ mode is not supported, staying in Device LLQ mode.\n");
+				/* Drop the rejected request so that a later
+				 * reset does not apply it.
+				 */
+				adapter->requested_placement_policy =
+					ENA_ADMIN_PLACEMENT_POLICY_INVALID;
+			}
+			break;
+		default:
+			break;
+		}
 	}
 }
 
@@ -5642,8 +5700,10 @@ static int ena_probe(struct pci_dev *pdev, const struct pci_device_id *ent)
 	}
 
 	adapter->llq_hdr_size_policy = ENA_LLQ_HEADER_SIZE_POLICY_UNSPECIFIED;
+	adapter->requested_placement_policy = ENA_ADMIN_PLACEMENT_POLICY_INVALID;
 
 	ena_set_forced_llq_size_policy(adapter);
+	ena_set_forced_llq_placement_policy(adapter);
 
 #ifdef ENA_PHC_SUPPORT
 	ena_phc_enable(adapter, !!phc_enable);

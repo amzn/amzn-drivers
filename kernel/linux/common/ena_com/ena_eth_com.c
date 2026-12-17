@@ -92,6 +92,24 @@ static void *get_sq_desc_regular_queue(struct ena_com_io_sq *io_sq)
 	return (void *)((uintptr_t)io_sq->desc_addr.virt_addr + offset);
 }
 
+static u8 *ena_com_get_next_host_llq_entry(struct ena_com_io_sq *io_sq)
+{
+	struct ena_com_llq_info_common *llq_info = &io_sq->llq_runtime.common;
+	u16 tail_masked;
+	u32 offset;
+
+	io_sq->tail++;
+
+	tail_masked = io_sq->tail & (io_sq->q_depth - 1);
+	offset = tail_masked * llq_info->desc_list_entry_size;
+
+	/* Switch phase bit in case of wrap around */
+	if (unlikely(tail_masked == 0))
+		io_sq->phase ^= 1;
+
+	return io_sq->desc_addr.virt_addr + offset;
+}
+
 static int ena_com_write_bounce_buffer_to_dev(struct ena_com_io_sq *io_sq,
 					      u8 *bounce_buffer)
 {
@@ -101,19 +119,6 @@ static int ena_com_write_bounce_buffer_to_dev(struct ena_com_io_sq *io_sq,
 
 	dst_tail_mask = io_sq->tail & (io_sq->q_depth - 1);
 	dst_offset = dst_tail_mask * llq_info->desc_list_entry_size;
-
-	if (is_llq_max_tx_burst_exists(io_sq)) {
-		if (unlikely(!io_sq->llq_runtime.entries_in_tx_burst_left)) {
-			netdev_err(ena_com_io_sq_to_ena_dev(io_sq)->net_device,
-				   "Error: trying to send more packets than tx burst allows\n");
-			return -ENOSPC;
-		}
-
-		io_sq->llq_runtime.entries_in_tx_burst_left--;
-		netdev_dbg(ena_com_io_sq_to_ena_dev(io_sq)->net_device,
-			   "Decreasing entries_in_tx_burst_left of queue %u to %u\n", io_sq->qid,
-			   io_sq->llq_runtime.entries_in_tx_burst_left);
-	}
 
 #ifndef CONFIG_X86
 	/* Make sure this LLQ entry does not reach the device before the
@@ -193,18 +198,36 @@ static int ena_com_write_and_advance_llq_entry(struct ena_com_io_sq *io_sq)
 	struct ena_com_llq_info_common *llq_info = &io_sq->llq_runtime.common;
 	int rc;
 
-	rc = ena_com_write_bounce_buffer_to_dev(io_sq,
-						pkt_ctrl->curr_llq_entry);
-	if (unlikely(rc)) {
-		netdev_err(ena_com_io_sq_to_ena_dev(io_sq)->net_device,
-			   "Failed to write bounce buffer to device\n");
-		return rc;
+	if (is_llq_max_tx_burst_exists(io_sq)) {
+		if (unlikely(!io_sq->llq_runtime.entries_in_tx_burst_left)) {
+			netdev_err(ena_com_io_sq_to_ena_dev(io_sq)->net_device,
+				   "Error: trying to send more packets than tx burst allows\n");
+			return -ENOSPC;
+		}
+
+		io_sq->llq_runtime.entries_in_tx_burst_left--;
+		netdev_dbg(ena_com_io_sq_to_ena_dev(io_sq)->net_device,
+			   "Decreasing entries_in_tx_burst_left of queue %u to %u\n", io_sq->qid,
+			   io_sq->llq_runtime.entries_in_tx_burst_left);
 	}
 
-	pkt_ctrl->curr_llq_entry =
-		ena_com_get_next_bounce_buffer(&io_sq->bounce_buf_ctrl);
+	if (ena_com_sq_is_device_llq(io_sq)) {
+		rc = ena_com_write_bounce_buffer_to_dev(io_sq,
+							pkt_ctrl->curr_llq_entry);
+		if (unlikely(rc)) {
+			netdev_err(ena_com_io_sq_to_ena_dev(io_sq)->net_device,
+				   "Failed to write bounce buffer to device\n");
+			return rc;
+		}
 
-	memset(io_sq->llq_buf_ctrl.curr_llq_entry,
+		pkt_ctrl->curr_llq_entry =
+			ena_com_get_next_bounce_buffer(&io_sq->bounce_buf_ctrl);
+	} else {
+		pkt_ctrl->curr_llq_entry =
+			ena_com_get_next_host_llq_entry(io_sq);
+	}
+
+	memset(pkt_ctrl->curr_llq_entry,
 	       0x0, llq_info->desc_list_entry_size);
 
 	return 0;

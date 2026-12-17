@@ -480,6 +480,12 @@ enum ena_llq_header_size_policy_t {
 	ENA_LLQ_HEADER_SIZE_POLICY_LARGE
 };
 
+enum ena_forced_llq_policy_mode_t {
+	FORCE_LLQ_POLICY_MODE_HOST_LLQ         = 0,
+	FORCE_LLQ_POLICY_MODE_DEVICE_LLQ       = 1,
+	FORCE_LLQ_POLICY_MODE_AUTO             = 2,
+};
+
 struct hw_timestamp_state {
 	struct hwtstamp_config ts_cfg;
 	u8 hw_tx_supported;
@@ -608,6 +614,8 @@ struct ena_adapter {
 #endif /* CONFIG_DEBUG_FS */
 
 	struct ena_debug_area_info debug_area_info;
+
+	enum ena_admin_placement_policy_type requested_placement_policy;
 };
 
 #define ENA_RESET_STATS_ENTRY(reset_reason, stat, ...) \
