@@ -115,10 +115,13 @@ static int ena_com_write_bounce_buffer_to_dev(struct ena_com_io_sq *io_sq,
 			   io_sq->llq_runtime.entries_in_tx_burst_left);
 	}
 
-	/* Make sure everything was written into the bounce buffer before
-	 * writing the bounce buffer to the device
+#ifndef CONFIG_X86
+	/* Make sure this LLQ entry does not reach the device before the
+	 * previous entry or the previous doorbell
+	 * (ena_com_write_tx_sq_doorbell).
 	 */
 	wmb();
+#endif /* !CONFIG_X86 */
 
 	/* The line is completed. Copy it to dev */
 	__iowrite64_copy(io_sq->desc_addr.pbuf_dev_addr + dst_offset, bounce_buffer,
