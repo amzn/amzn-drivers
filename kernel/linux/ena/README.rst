@@ -525,7 +525,44 @@ On supporting EC2 Nitro instances, TX queue operation mode can be modified using
 
   sudo insmod ena.ko force_llq_policy_mode=<value> [0 - Host LLQ mode, 1 - Device LLQ mode, 2 - default policy]
 
+- **sysfs:**
+
+.. code-block:: shell
+
+  echo <value> | sudo tee /sys/bus/pci/devices/<domain:bus:slot.function>/tx_llq_placement_policy
+  # 0 - Host LLQ mode, 1 - Device LLQ mode, 2 - default policy
+  # returns -EOPNOTSUPP on a device without LLQ support
+  # for example, switch to Device LLQ mode:
+  echo 1 | sudo tee /sys/bus/pci/devices/0000:00:06.0/tx_llq_placement_policy
+
+A forced policy persists across device resets until it is changed or the driver
+is reloaded. Writing the mode that is already active changes nothing and does not
+force it. Writing 2 relinquishes a forced policy, so that the default policy is
+negotiated again on this and every later reset:
+
+.. code-block:: shell
+
+  echo 2 | sudo tee /sys/bus/pci/devices/0000:00:06.0/tx_llq_placement_policy
+
 **Note:** Host mode is not configurable.
+
+TX queue operation mode can be viewed using:
+
+- **sysfs:**
+
+.. code-block:: shell
+
+  cat /sys/bus/pci/devices/<domain:bus:slot.function>/tx_llq_placement_policy
+  # for example:
+  cat /sys/bus/pci/devices/0000:00:06.0/tx_llq_placement_policy
+
+0 - Host LLQ mode.
+1 - Device LLQ mode.
+Note: the value read back is the mode currently in effect, never 2. A forced
+policy is therefore not distinguishable from the same mode selected by the
+device.
+Note: on a device that supports only Host (non-LLQ) mode this knob returns
+-EOPNOTSUPP.
 
 .. _`RX copybreak`:
 

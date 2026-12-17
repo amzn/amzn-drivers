@@ -172,6 +172,110 @@ static ssize_t ena_hw_packet_timestamping_show(struct device *dev,
 
 static DEVICE_ATTR(hw_packet_timestamping_state, S_IRUGO,
 		   ena_hw_packet_timestamping_show, NULL);
+
+#define ENA_LLQ_POLICY_MODE_STR_MAX_LEN 3
+
+static ssize_t ena_show_tx_llq_placement_policy(struct device *dev,
+						struct device_attribute *attr,
+						char *buf)
+{
+	struct ena_adapter *adapter = dev_get_drvdata(dev);
+	int llq_policy;
+
+	if (!ena_dev_is_llq(adapter->ena_dev))
+		return -EOPNOTSUPP;
+
+	if (adapter->ena_dev->tx_mem_queue_type == ENA_ADMIN_PLACEMENT_POLICY_HOST_LLQ)
+		llq_policy = FORCE_LLQ_POLICY_MODE_HOST_LLQ;
+	else
+		llq_policy = FORCE_LLQ_POLICY_MODE_DEVICE_LLQ;
+
+	return snprintf(buf, ENA_LLQ_POLICY_MODE_STR_MAX_LEN, "%d\n",
+			llq_policy);
+}
+
+static ssize_t ena_set_tx_llq_placement_policy(struct device *dev,
+					       struct device_attribute *attr,
+					       const char *buf,
+					       size_t len)
+{
+	struct ena_adapter *adapter = dev_get_drvdata(dev);
+	enum ena_admin_placement_policy_type new_policy;
+	unsigned long new_llq_policy;
+	bool policy_changed;
+	int rc;
+
+	rc = kstrtoul(buf, 10, &new_llq_policy);
+	if (rc < 0)
+		return rc;
+
+	rtnl_lock();
+
+	if (!ena_dev_is_llq(adapter->ena_dev)) {
+		netif_err(adapter, drv, adapter->netdev,
+			  "TX LLQ placement policy is not configurable: device does not support LLQ mode\n");
+		rc = -EOPNOTSUPP;
+		goto unlock;
+	}
+
+	switch (new_llq_policy) {
+	case FORCE_LLQ_POLICY_MODE_HOST_LLQ:
+		if (!ena_com_host_llq_mode_supported(adapter->ena_dev)) {
+			netif_err(adapter, drv, adapter->netdev,
+				  "Host LLQ policy is not supported by the device\n");
+			rc = -EOPNOTSUPP;
+			goto unlock;
+		}
+		new_policy = ENA_ADMIN_PLACEMENT_POLICY_HOST_LLQ;
+		break;
+	case FORCE_LLQ_POLICY_MODE_DEVICE_LLQ:
+		if (!ena_com_device_llq_mode_supported(adapter->ena_dev)) {
+			netif_err(adapter, drv, adapter->netdev,
+				  "Device LLQ policy is not supported by the device\n");
+			rc = -EOPNOTSUPP;
+			goto unlock;
+		}
+		new_policy = ENA_ADMIN_PLACEMENT_POLICY_DEVICE_LLQ;
+		break;
+	case FORCE_LLQ_POLICY_MODE_AUTO:
+		/* Clear a previously forced policy */
+		new_policy = ENA_ADMIN_PLACEMENT_POLICY_INVALID;
+		break;
+	default:
+		netif_err(adapter, drv, adapter->netdev,
+			  "Undefined TX LLQ placement policy %lu (expected 0 - Host LLQ, 1 - Device LLQ, 2 - default policy)\n",
+			  new_llq_policy);
+		rc = -EINVAL;
+		goto unlock;
+	}
+
+	if (new_llq_policy == FORCE_LLQ_POLICY_MODE_AUTO)
+		policy_changed = adapter->requested_placement_policy !=
+				 ENA_ADMIN_PLACEMENT_POLICY_INVALID;
+	else
+		policy_changed = adapter->ena_dev->tx_mem_queue_type != new_policy;
+
+	if (!policy_changed)
+		goto unlock;
+
+	adapter->requested_placement_policy = new_policy;
+
+	rc = ena_destroy_device(adapter, false);
+	rc |= ena_restore_device(adapter);
+	if (rc)
+		netif_err(adapter, ifdown, adapter->netdev,
+			  "Reset attempt failed. Can not reset the device\n");
+
+unlock:
+	rtnl_unlock();
+
+	return rc ? rc : len;
+}
+
+static DEVICE_ATTR(tx_llq_placement_policy, S_IRUGO | S_IWUSR,
+		   ena_show_tx_llq_placement_policy,
+		   ena_set_tx_llq_placement_policy);
+
 /******************************************************************************
  *****************************************************************************/
 int ena_sysfs_init(struct device *dev)
@@ -192,6 +296,10 @@ int ena_sysfs_init(struct device *dev)
 
 	if (device_create_file(dev, &dev_attr_hw_packet_timestamping_state))
 		dev_err(dev, "Failed to create hw_packet_timestamping_state sysfs entry");
+
+	if (device_create_file(dev, &dev_attr_tx_llq_placement_policy))
+		dev_err(dev, "Failed to create tx_llq_placement_policy sysfs entry");
+
 	return 0;
 }
 
@@ -205,4 +313,5 @@ void ena_sysfs_terminate(struct device *dev)
 #endif /* ENA_PHC_SUPPORT */
 	device_remove_file(dev, &dev_attr_large_llq_header);
 	device_remove_file(dev, &dev_attr_hw_packet_timestamping_state);
+	device_remove_file(dev, &dev_attr_tx_llq_placement_policy);
 }
