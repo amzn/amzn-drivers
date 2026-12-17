@@ -4327,10 +4327,10 @@ static void ena_set_llq_configurations(struct ena_adapter *adapter,
 	}
 }
 
-static int ena_set_queues_placement_policy(struct pci_dev *pdev,
-					   struct ena_com_dev *ena_dev,
-					   struct ena_admin_feature_llq_desc *llq,
-					   struct ena_llq_configurations *llq_default_configurations)
+static void ena_set_queues_placement_policy(struct pci_dev *pdev,
+					    struct ena_com_dev *ena_dev,
+					    struct ena_admin_feature_llq_desc *llq,
+					    struct ena_llq_configurations *llq_default_configurations)
 {
 	int rc;
 
@@ -4338,14 +4338,14 @@ static int ena_set_queues_placement_policy(struct pci_dev *pdev,
 		dev_warn(&pdev->dev,
 			"LLQ is not supported Fallback to host mode policy.\n");
 		ena_dev->tx_mem_queue_type = ENA_ADMIN_PLACEMENT_POLICY_HOST;
-		return 0;
+		return;
 	}
 
 	if (!ena_dev->mem_bar) {
 		netdev_err(ena_dev->net_device,
 			   "LLQ is advertised as supported but device doesn't expose mem bar\n");
 		ena_dev->tx_mem_queue_type = ENA_ADMIN_PLACEMENT_POLICY_HOST;
-		return 0;
+		return;
 	}
 
 	rc = ena_com_config_dev_mode(ena_dev, llq, llq_default_configurations);
@@ -4354,8 +4354,6 @@ static int ena_set_queues_placement_policy(struct pci_dev *pdev,
 			"Failed to configure the device mode.  Fallback to host mode policy.\n");
 		ena_dev->tx_mem_queue_type = ENA_ADMIN_PLACEMENT_POLICY_HOST;
 	}
-
-	return 0;
 }
 
 static int ena_map_llq_mem_bar(struct pci_dev *pdev, struct ena_com_dev *ena_dev,
@@ -4487,12 +4485,8 @@ static int ena_device_init(struct ena_adapter *adapter, struct pci_dev *pdev,
 
 	ena_set_llq_configurations(adapter, &llq_config, &get_feat_ctx->llq);
 
-	rc = ena_set_queues_placement_policy(pdev, ena_dev, &get_feat_ctx->llq,
-					     &llq_config);
-	if (rc) {
-		netdev_err(netdev, "Cannot set queues placement policy rc= %d\n", rc);
-		goto err_admin_init;
-	}
+	ena_set_queues_placement_policy(pdev, ena_dev, &get_feat_ctx->llq,
+					&llq_config);
 
 	rc = ena_calc_io_queue_size(adapter, get_feat_ctx);
 	if (unlikely(rc))
