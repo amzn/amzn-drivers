@@ -2716,9 +2716,11 @@ static int ena_create_page_pool(struct ena_adapter *adapter)
  *  1. Try to allocate TX and RX and if successful.
  *  1.1. return success
  *
- *  2. Divide by 2 the size of the larger of RX and TX queues (or both if their size is the same).
+ *  2. Divide by 2 the size of the larger of RX and TX queues (or both if
+ *     their size is the same). RX is not reduced below ENA_MIN_RX_RING_SIZE,
+ *     so once RX is at its minimum only TX is divided.
  *
- *  3. If TX or RX is smaller than 256
+ *  3. If TX is smaller than ENA_MIN_TX_RING_SIZE
  *  3.1. return failure.
  *  4. else
  *  4.1. go back to 1.
@@ -2789,19 +2791,24 @@ err_setup_tx:
 		new_tx_ring_size = cur_tx_ring_size;
 		new_rx_ring_size = cur_rx_ring_size;
 
-		/* Decrease the size of the larger queue, or
-		 * decrease both if they are the same size.
+		/* Halve the larger queue, or both if they are the same size.
+		 * RX does not go below ENA_MIN_RX_RING_SIZE, so once RX is at
+		 * its minimum, only TX is halved.
 		 */
 		if (cur_rx_ring_size <= cur_tx_ring_size)
 			new_tx_ring_size = cur_tx_ring_size / 2;
 		if (cur_rx_ring_size >= cur_tx_ring_size)
 			new_rx_ring_size = cur_rx_ring_size / 2;
 
-		if (new_tx_ring_size < ENA_MIN_RING_SIZE ||
-		    new_rx_ring_size < ENA_MIN_RING_SIZE) {
+		if (new_rx_ring_size < ENA_MIN_RX_RING_SIZE) {
+			new_rx_ring_size = cur_rx_ring_size;
+			new_tx_ring_size = cur_tx_ring_size / 2;
+		}
+
+		if (new_tx_ring_size < ENA_MIN_TX_RING_SIZE) {
 			netif_err(adapter, ifup, adapter->netdev,
-				  "Queue creation failed with the smallest possible queue size of %d for both queues. Not retrying with smaller queues\n",
-				  ENA_MIN_RING_SIZE);
+				  "Queue creation failed with the smallest possible queue sizes TX=%d, RX=%d. Not retrying with smaller queues\n",
+				  cur_tx_ring_size, cur_rx_ring_size);
 			return rc;
 		}
 
@@ -4228,21 +4235,21 @@ static int ena_calc_io_queue_size(struct ena_adapter *adapter,
 	max_tx_queue_size = rounddown_pow_of_two(max_tx_queue_size);
 	max_rx_queue_size = rounddown_pow_of_two(max_rx_queue_size);
 
-	if (max_tx_queue_size < ENA_MIN_RING_SIZE) {
+	if (max_tx_queue_size < ENA_MIN_TX_RING_SIZE) {
 		netdev_err(adapter->netdev, "Device max TX queue size: %d < minimum: %d\n",
-			   max_tx_queue_size, ENA_MIN_RING_SIZE);
+			   max_tx_queue_size, ENA_MIN_TX_RING_SIZE);
 		return -EINVAL;
 	}
 
-	if (max_rx_queue_size < ENA_MIN_RING_SIZE) {
+	if (max_rx_queue_size < ENA_MIN_RX_RING_SIZE) {
 		netdev_err(adapter->netdev, "Device max RX queue size: %d < minimum: %d\n",
-			   max_rx_queue_size, ENA_MIN_RING_SIZE);
+			   max_rx_queue_size, ENA_MIN_RX_RING_SIZE);
 		return -EINVAL;
 	}
 
-	tx_queue_size = clamp_val(tx_queue_size, ENA_MIN_RING_SIZE,
+	tx_queue_size = clamp_val(tx_queue_size, ENA_MIN_TX_RING_SIZE,
 				  max_tx_queue_size);
-	rx_queue_size = clamp_val(rx_queue_size, ENA_MIN_RING_SIZE,
+	rx_queue_size = clamp_val(rx_queue_size, ENA_MIN_RX_RING_SIZE,
 				  max_rx_queue_size);
 
 	tx_queue_size = rounddown_pow_of_two(tx_queue_size);
@@ -4847,7 +4854,8 @@ static int check_missing_comp_in_tx_queue(struct ena_adapter *adapter, struct en
 	struct ena_napi *ena_napi = container_of(tx_ring->napi, struct ena_napi, napi);
 	enum ena_regs_reset_reason_types reset_reason = ENA_REGS_RESET_MISS_TX_CMPL;
 	unsigned long graceful_timeout, timeout, last_napi, highest_timeout = 0;
-	u32 missed_tx_thresh = adapter->missing_tx_completion_threshold;
+	u32 missed_tx_thresh = min_t(u32, adapter->missing_tx_completion_threshold,
+				     tx_ring->ring_size / 2);
 	unsigned long jiffies_since_last_napi, jiffies_since_last_intr;
 	int napi_scheduled, i, missed_tx, curr_napi_scheduled;
 	bool is_expired, missing_first_interrupt = false;

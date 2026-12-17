@@ -1109,11 +1109,11 @@ static int ena_set_ringparam(struct net_device *netdev,
 	if (ring->rx_mini_pending || ring->rx_jumbo_pending)
 		return -EINVAL;
 
-	new_tx_size = clamp_val(ring->tx_pending, ENA_MIN_RING_SIZE,
+	new_tx_size = clamp_val(ring->tx_pending, ENA_MIN_TX_RING_SIZE,
 				adapter->max_tx_ring_size);
 	new_tx_size = rounddown_pow_of_two(new_tx_size);
 
-	new_rx_size = clamp_val(ring->rx_pending, ENA_MIN_RING_SIZE,
+	new_rx_size = clamp_val(ring->rx_pending, ENA_MIN_RX_RING_SIZE,
 				adapter->max_rx_ring_size);
 	new_rx_size = rounddown_pow_of_two(new_rx_size);
 

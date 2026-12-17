@@ -75,7 +75,13 @@
 
 #define ENA_DEFAULT_RING_SIZE		(1024)
 #define ENA_DEFAULT_WIDE_LLQ_RING_SIZE	(512)
-#define ENA_MIN_RING_SIZE		(256)
+#define ENA_MIN_RX_RING_SIZE		(256)
+#define ENA_MIN_TX_RING_SIZE		(64)
+/* There is an assumption in function create_queues_with_size_backoff() that
+ * the RX minimum is not below the TX minimum
+ */
+_Static_assert(ENA_MIN_TX_RING_SIZE <= ENA_MIN_RX_RING_SIZE,
+	       "ENA_MIN_TX_RING_SIZE should not exceed ENA_MIN_RX_RING_SIZE");
 
 #define ENA_MIN_RX_BUF_SIZE (2048)
 
