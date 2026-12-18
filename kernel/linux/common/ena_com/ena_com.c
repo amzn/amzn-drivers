@@ -804,7 +804,6 @@ static int ena_com_config_llq_info(struct ena_com_dev *ena_dev,
 	struct ena_com_llq_info *llq_info = &ena_dev->llq_info;
 	struct ena_admin_accel_mode_get llq_accel_mode_get;
 	u16 supported_feat;
-	int rc;
 
 	memset(llq_info, 0, sizeof(*llq_info));
 
@@ -922,11 +921,7 @@ static int ena_com_config_llq_info(struct ena_com_dev *ena_dev,
 			llq_accel_mode_get.max_tx_burst_size /
 			llq_info->common.desc_list_entry_size;
 
-	rc = ena_com_set_llq(ena_dev);
-	if (unlikely(rc))
-		netdev_err(ena_dev->net_device, "Cannot set LLQ configuration: %d\n", rc);
-
-	return rc;
+	return 0;
 }
 
 /* This method read the hardware device register through posting writes
@@ -3538,6 +3533,12 @@ int ena_com_config_dev_mode(struct ena_com_dev *ena_dev,
 	if (unlikely(llq_max_header_size == 0)) {
 		netdev_err(ena_dev->net_device, "The size of the LLQ entry is smaller than needed\n");
 		return -EINVAL;
+	}
+
+	rc = ena_com_set_llq(ena_dev);
+	if (unlikely(rc)) {
+		netdev_err(ena_dev->net_device, "Cannot set LLQ configuration: %d\n", rc);
+		return rc;
 	}
 
 	ena_dev->tx_max_header_size = llq_max_header_size;
