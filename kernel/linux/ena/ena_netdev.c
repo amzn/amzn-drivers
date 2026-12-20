@@ -2712,6 +2712,20 @@ static int ena_create_page_pool(struct ena_adapter *adapter)
 }
 
 #endif /* ENA_PAGE_POOL_SUPPORT */
+static const char *ena_tx_placement_str(struct ena_adapter *adapter)
+{
+	switch (adapter->ena_dev->tx_mem_queue_type) {
+	case ENA_ADMIN_PLACEMENT_POLICY_HOST:
+		return "Host";
+	case ENA_ADMIN_PLACEMENT_POLICY_HOST_LLQ:
+		return "Host LLQ";
+	case ENA_ADMIN_PLACEMENT_POLICY_DEVICE_LLQ:
+		return "Device LLQ";
+	default:
+		return "Unknown";
+	}
+}
+
 /* This function allows queue allocation to backoff when the system is
  * low on memory. If there is not enough memory to allocate io queues
  * the driver will try to allocate smaller queues.
@@ -2789,8 +2803,9 @@ err_setup_tx:
 		cur_rx_ring_size = adapter->rx_ring[0].ring_size;
 
 		netif_err(adapter, ifup, adapter->netdev,
-			  "Not enough memory to create queues with sizes TX=%d, RX=%d\n",
-			  cur_tx_ring_size, cur_rx_ring_size);
+			  "Not enough memory to create queues with sizes TX=%d, RX=%d, TX placement: %s\n",
+			  cur_tx_ring_size, cur_rx_ring_size,
+			  ena_tx_placement_str(adapter));
 
 		new_tx_ring_size = cur_tx_ring_size;
 		new_rx_ring_size = cur_rx_ring_size;
@@ -2811,8 +2826,9 @@ err_setup_tx:
 
 		if (new_tx_ring_size < ENA_MIN_TX_RING_SIZE) {
 			netif_err(adapter, ifup, adapter->netdev,
-				  "Queue creation failed with the smallest possible queue sizes TX=%d, RX=%d. Not retrying with smaller queues\n",
-				  cur_tx_ring_size, cur_rx_ring_size);
+				  "Queue creation failed with the smallest possible queue sizes TX=%d, RX=%d, TX placement: %s. Not retrying with smaller queues\n",
+				  cur_tx_ring_size, cur_rx_ring_size,
+				  ena_tx_placement_str(adapter));
 			return rc;
 		}
 
