@@ -2,15 +2,31 @@
 # Copyright 2021-2026 Amazon.com, Inc. or its affiliates. All rights reserved.
 
 function(config_define def)
-  file(APPEND ${CMAKE_CURRENT_BINARY_DIR}/config.h "#define ${def} 1\n")
+  file(APPEND "${CMAKE_CURRENT_BINARY_DIR}/config.h" "#define ${def} 1\n")
+endfunction()
+
+function(shell_quote out_var input)
+  string(REPLACE "'" "'\\''" escaped "${input}")
+  set(${out_var} "'${escaped}'" PARENT_SCOPE)
 endfunction()
 
 function(set_conf_tmp_dir prologue body)
   string(RANDOM rand)
   set(tmp_dir "tmp_${rand}")
   set(tmp_dir ${tmp_dir} PARENT_SCOPE)
-  configure_file(${CMAKE_SOURCE_DIR}/config/main.c.in ${tmp_dir}/main.c @ONLY)
-  configure_file(${CMAKE_SOURCE_DIR}/config/Makefile ${tmp_dir} COPYONLY)
+  configure_file("${CMAKE_SOURCE_DIR}/config/main.c.in" "${tmp_dir}/main.c" @ONLY)
+  configure_file("${CMAKE_SOURCE_DIR}/config/Makefile" "${tmp_dir}" COPYONLY)
+  if(OFA_NOSTDINC_FLAGS OR OFA_CCFLAGS)
+    set(conftest_makefile "${CMAKE_CURRENT_BINARY_DIR}/${tmp_dir}/Makefile")
+    file(APPEND "${conftest_makefile}" "\nifneq (\$(KERNELRELEASE),)\n")
+    if(OFA_NOSTDINC_FLAGS)
+      file(APPEND "${conftest_makefile}" "NOSTDINC_FLAGS := ${OFA_NOSTDINC_FLAGS} \$(NOSTDINC_FLAGS)\n")
+    endif()
+    if(OFA_CCFLAGS)
+      file(APPEND "${conftest_makefile}" "ccflags-y += ${OFA_CCFLAGS}\n")
+    endif()
+    file(APPEND "${conftest_makefile}" "endif\n")
+  endif()
 endfunction()
 
 # Make options for conftest builds
@@ -22,33 +38,46 @@ endif()
 function(verify_kernel_headers)
   set_conf_tmp_dir("" "")
   separate_arguments(make_args UNIX_COMMAND "${CONFTEST_MAKE_OPTS}")
-  execute_process(COMMAND make -C ${tmp_dir} ${make_args}
-    WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
-    OUTPUT_QUIET ERROR_QUIET
+  execute_process(COMMAND make -C "${tmp_dir}" ${make_args}
+    WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+    OUTPUT_QUIET ERROR_VARIABLE verify_err
     RESULT_VARIABLE res)
+  file(REMOVE_RECURSE "${CMAKE_CURRENT_BINARY_DIR}/${tmp_dir}")
   if(res)
-    message(FATAL_ERROR "Conftest failure, kernel headers missing?")
+    if(OFA_DIR)
+      message(FATAL_ERROR "Conftest failure with KERNEL_DIR='${KERNEL_DIR}' and OFA_DIR='${OFA_DIR}', check kernel/OFED headers compatibility:\n${verify_err}")
+    else()
+      message(FATAL_ERROR "Conftest failure, kernel headers missing?")
+    endif()
   endif()
-  file(REMOVE_RECURSE ${CMAKE_CURRENT_BINARY_DIR}/${tmp_dir})
 endfunction()
 
 function(run_conftests)
   set(cmds_file "${CMAKE_CURRENT_BINARY_DIR}/conftest_cmds.txt")
-  file(WRITE ${cmds_file} "")
+  file(WRITE "${cmds_file}" "")
   foreach(cmd ${conftest_cmds})
-    file(APPEND ${cmds_file} "${cmd}\n")
+    file(APPEND "${cmds_file}" "${cmd}\n")
   endforeach()
   execute_process(
-    COMMAND ${CMAKE_SOURCE_DIR}/config/run_parallel.sh ${cmds_file}
-    WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
-  file(REMOVE ${cmds_file})
+    COMMAND "${CMAKE_SOURCE_DIR}/config/run_parallel.sh" "${cmds_file}"
+    WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+    RESULT_VARIABLE res)
+  file(REMOVE "${cmds_file}")
+  if(res)
+    message(FATAL_ERROR "Failed to run kernel compatibility tests")
+  endif()
 endfunction()
 
 set(conftest_cmds "" CACHE INTERNAL "")
 
 function(add_compile_conftest prologue body success_def fail_def)
   set_conf_tmp_dir("${prologue}" "${body}")
-  set(cmd "${CMAKE_SOURCE_DIR}/config/compile_conftest.sh ${CMAKE_CURRENT_BINARY_DIR}/${tmp_dir} '${CONFTEST_MAKE_OPTS}' '${success_def}' '${fail_def}'")
+  shell_quote(quoted_script "${CMAKE_SOURCE_DIR}/config/compile_conftest.sh")
+  shell_quote(quoted_tmpdir "${CMAKE_CURRENT_BINARY_DIR}/${tmp_dir}")
+  shell_quote(quoted_make_opts "${CONFTEST_MAKE_OPTS}")
+  shell_quote(quoted_success "${success_def}")
+  shell_quote(quoted_fail "${fail_def}")
+  set(cmd "${quoted_script} ${quoted_tmpdir} ${quoted_make_opts} ${quoted_success} ${quoted_fail}")
   list(APPEND conftest_cmds "${cmd}")
   set(conftest_cmds "${conftest_cmds}" CACHE INTERNAL "")
 endfunction()
@@ -80,8 +109,8 @@ struct ib_device ibdev = {
   "${success_def}" "${fail_def}")
 endfunction()
 
-file(REMOVE ${CMAKE_CURRENT_BINARY_DIR}/config.h)
-file(REMOVE ${CMAKE_CURRENT_BINARY_DIR}/../output.log)
+file(REMOVE "${CMAKE_CURRENT_BINARY_DIR}/config.h")
+file(REMOVE "${CMAKE_CURRENT_BINARY_DIR}/../output.log")
 
 message("-- Inspecting kernel")
 verify_kernel_headers()

@@ -1,2 +1,3 @@
 obj-m := efa.o
 efa-y := $(patsubst %.c,%.o, $(filter %.c, @efa_sources_string@))
+efa-y := $(patsubst %.c,%.o, $(filter %.c, @efa_sources_string@))@OFA_KBUILD_CONFIG@
