@@ -1931,6 +1931,9 @@ int efa_create_user_cq(struct ib_cq *ibcq, const struct ib_cq_init_attr *attr,
 	struct efa_ucontext *ucontext = rdma_udata_to_drv_context(
 		udata, struct efa_ucontext, ibucontext);
 #else
+#ifdef HAVE_CQ_CORE_ALLOCATION
+#error "rdma_udata_to_drv_context() not detected; to_ecq()->ucontext is NULL with core CQ allocation"
+#endif
 	struct efa_ucontext *ucontext = to_ecq(ibcq)->ucontext;
 #endif
 	struct efa_com_create_cq_params params = {};

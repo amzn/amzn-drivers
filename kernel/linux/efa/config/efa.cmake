@@ -171,7 +171,8 @@ struct efa_ucontext {
   "
   "
 struct ib_udata *udata;
-rdma_udata_to_drv_context(udata, struct efa_ucontext, ibucontext);
+struct efa_ucontext *ctx = rdma_udata_to_drv_context(
+	udata, struct efa_ucontext, ibucontext);
   "
   HAVE_UDATA_TO_DRV_CONTEXT "")
 
