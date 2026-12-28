@@ -188,9 +188,14 @@ function replace_module {
 
 	for name in "pci/vfio-pci.ko" "pci/vfio-pci-core.ko" "vfio.ko"; do
 		if test -e "${MOD_PATH}/${name}${XZ}"; then
-			if [ -n "${XZ}" ]; then
+			case "${XZ}" in
+			.xz)
 				xz "${name}" -c > "${name}${XZ}"
-			fi
+				;;
+			.zst)
+				zstd -q "${name}" -c > "${name}${XZ}"
+				;;
+			esac
 			mv "${MOD_PATH}/${name}${XZ}" "${MOD_PATH}/${name}${XZ}_no_wc"
 			cp "${name}${XZ}" "${MOD_PATH}/${name}${XZ}"
 			bold "Installing: ${MOD_PATH}/${name}${XZ}"
